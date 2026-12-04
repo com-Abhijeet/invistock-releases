@@ -242,6 +242,12 @@ export const menuSections: MenuSection[] = [
         path: "/access-logs",
         hotkey: "L",
       },
+    ],
+  },
+  {
+    title: "Staff & Users",
+    hotkey: "E",
+    items: [
       {
         label: "Employees",
         icon: <UsersRound size={20} />,

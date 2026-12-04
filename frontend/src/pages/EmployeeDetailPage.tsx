@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   Box,
@@ -8,7 +8,6 @@ import {
   Card,
   CardContent,
   Stack,
-  IconButton,
   Chip,
   Button,
   TextField,
@@ -18,15 +17,15 @@ import {
   alpha,
   useTheme,
 } from "@mui/material";
-import Grid from "@mui/material/GridLegacy";
 import {
-  ArrowLeft,
   Phone,
   Briefcase,
   TrendingUp,
   Percent,
   Filter,
+  Receipt,
 } from "lucide-react";
+import DashboardHeader from "../components/DashboardHeader";
 import DataTable from "../components/DataTable";
 
 import { api } from "../lib/api/api";
@@ -50,22 +49,33 @@ interface EmployeeSale {
   sales_reference_no?: string;
 }
 
+const getTodayLocalISO = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+};
+
 export default function EmployeeDetailPage() {
   const theme = useTheme();
   const { id } = useParams();
   const navigate = useNavigate();
   const [employee, setEmployee] = useState<Employee | null>(null);
 
-  // ✅ Single source of truth for sales data
   const [sales, setSales] = useState<EmployeeSale[]>([]);
   const [loading, setLoading] = useState(true);
   const [salesLoading, setSalesLoading] = useState(false);
 
-  // --- Filter State ---
-  const [filterType, setFilterType] = useState<"all" | "month" | "date">("all");
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1); // 1-12
+  // Filter State — defaults to current Month
+  const [filterType, setFilterType] = useState<"month" | "date" | "all">("month");
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [specificDate, setSpecificDate] = useState(""); // YYYY-MM-DD
+  const [specificDate, setSpecificDate] = useState(getTodayLocalISO);
+
+  // Pagination state
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
 
   const years = Array.from(
     { length: 6 },
@@ -94,7 +104,7 @@ export default function EmployeeDetailPage() {
         if (empRes.data.success) {
           setEmployee(empRes.data.data);
         }
-      } catch (error) {
+      } catch {
         toast.error("Failed to load employee details");
       } finally {
         setLoading(false);
@@ -112,12 +122,9 @@ export default function EmployeeDetailPage() {
       const params: any = {};
 
       if (filterType === "month") {
-        // Calculate start/end of month
         const start = new Date(selectedYear, selectedMonth - 1, 1);
-        const end = new Date(selectedYear, selectedMonth, 0); // Last day of month
+        const end = new Date(selectedYear, selectedMonth, 0);
 
-        // Format YYYY-MM-DD
-        // Note: Using CA local string to ensure YYYY-MM-DD format or manual construction
         const formatDate = (d: Date) => {
           const year = d.getFullYear();
           const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -138,6 +145,7 @@ export default function EmployeeDetailPage() {
 
       if (salesRes.data.success) {
         setSales(salesRes.data.data);
+        setPage(0);
       }
     } catch (error) {
       console.error("Error fetching sales:", error);
@@ -147,7 +155,6 @@ export default function EmployeeDetailPage() {
     }
   };
 
-  // 3. Trigger Fetch when filters change
   useEffect(() => {
     fetchSales();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,404 +175,451 @@ export default function EmployeeDetailPage() {
           size="small"
           variant="outlined"
           onClick={() => navigate(`/billing/view/${row.sale_id}`)}
-          sx={{ cursor: "pointer", fontWeight: 600, minWidth: 80 }}
+          sx={{
+            cursor: "pointer",
+            fontWeight: 700,
+            minWidth: 80,
+            borderRadius: "8px",
+          }}
         />
       ),
     },
     {
       key: "sale_amount",
       label: "Sale Amount",
-      format: (val: number) => `₹${val.toLocaleString("en-IN")}`,
+      align: "right" as const,
+      format: (val: number) => (
+        <Typography variant="body2" fontWeight={600}>
+          ₹{Number(val || 0).toLocaleString("en-IN")}
+        </Typography>
+      ),
     },
     {
       key: "commission_amount",
       label: "Commission",
+      align: "right" as const,
       format: (val: number) => (
-        <Typography fontWeight={700} color="success.main">
-          ₹{val.toLocaleString("en-IN")}
+        <Typography variant="body2" fontWeight={700} color="success.main">
+          ₹{Number(val || 0).toLocaleString("en-IN")}
         </Typography>
       ),
     },
   ];
 
-  // Calculate totals from API result
-  const totalSales = sales.reduce((sum, s) => sum + s.sale_amount, 0);
-  const totalCommission = sales.reduce(
-    (sum, s) => sum + s.commission_amount,
-    0,
+  const totalSales = useMemo(
+    () => sales.reduce((sum, s) => sum + Number(s.sale_amount || 0), 0),
+    [sales],
   );
+  const totalCommission = useMemo(
+    () => sales.reduce((sum, s) => sum + Number(s.commission_amount || 0), 0),
+    [sales],
+  );
+
+  const paginatedSales = useMemo(
+    () => sales.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
+    [sales, page, rowsPerPage],
+  );
+
+  const selectedMonthLabel =
+    months.find((m) => m.value === selectedMonth)?.label || "";
 
   if (!employee && !loading) {
     return (
-      <Box p={4} textAlign="center">
-        <Typography color="error">Employee not found</Typography>
-        <Button onClick={() => navigate("/employees")} sx={{ mt: 2 }}>
-          Go Back
+      <Box sx={{ p: 4, textAlign: "center", maxWidth: 1400, margin: "0 auto" }}>
+        <Typography color="error" fontWeight={600}>
+          Employee not found
+        </Typography>
+        <Button
+          variant="outlined"
+          onClick={() => navigate("/employees")}
+          sx={{ mt: 2, borderRadius: "10px", textTransform: "none" }}
+        >
+          Back to Employees
         </Button>
       </Box>
     );
   }
 
   return (
-    <Box p={3} sx={{ bgcolor: 'background.default', minHeight: "100vh" }}>
-      {/* --- Top Bar --- */}
-      <Stack
-        direction={{ xs: "column", md: "row" }}
-        alignItems={{ xs: "flex-start", md: "center" }}
-        justifyContent="space-between"
-        mb={3}
-        spacing={2}
-      >
-        <Stack direction="row" alignItems="center" spacing={1}>
-          <IconButton onClick={() => navigate("/employees")} sx={{ mr: 1 }}>
-            <ArrowLeft />
-          </IconButton>
-          <Box>
-            <Typography variant="h5" fontWeight={800} color="text.primary">
-              {employee?.name}
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Employee Details & Performance
-            </Typography>
-          </Box>
-        </Stack>
-
-        {/* --- Modern Filter Bar --- */}
-        <Paper
-          elevation={0}
-          sx={{
-            p: 0.5,
-            pl: 2,
-            pr: 0.5,
-            display: "flex",
-            alignItems: "center",
-            borderRadius: "12px",
-            border: `1px solid ${theme.palette.divider}`,
-            bgcolor: 'background.paper',
-            gap: 2,
-            boxShadow: theme.shadows[1],
-          }}
-        >
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <Filter size={16} color={theme.palette.text.secondary} />
-            <Typography
-              variant="caption"
-              fontWeight={700}
-              color="text.secondary"
-              sx={{ textTransform: "uppercase" }}
-            >
-              Filter By
-            </Typography>
-          </Stack>
-
-          <TextField
-            select
-            variant="standard"
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value as any)}
-            InputProps={{ disableUnderline: true }}
-            sx={{ minWidth: 100, "& .MuiSelect-select": { fontWeight: 600 } }}
-          >
-            <MenuItem value="all">All Time</MenuItem>
-            <MenuItem value="month">Month</MenuItem>
-            <MenuItem value="date">Date</MenuItem>
-          </TextField>
-
-          {filterType !== "all" && (
-            <Divider
-              orientation="vertical"
-              flexItem
-              sx={{ height: 20, my: "auto" }}
-            />
-          )}
-
-          {/* Conditional Inputs */}
-          {filterType === "month" && (
-            <Stack direction="row" spacing={1}>
-              <TextField
-                select
-                variant="standard"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                InputProps={{ disableUnderline: true }}
-                sx={{ minWidth: 100 }}
-              >
-                {months.map((m) => (
-                  <MenuItem key={m.value} value={m.value}>
-                    {m.label}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField
-                select
-                variant="standard"
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(Number(e.target.value))}
-                InputProps={{ disableUnderline: true }}
-                sx={{ minWidth: 70 }}
-              >
-                {years.map((y) => (
-                  <MenuItem key={y} value={y}>
-                    {y}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Stack>
-          )}
-
-          {filterType === "date" && (
-            <TextField
-              type="date"
-              variant="standard"
-              value={specificDate}
-              onChange={(e) => setSpecificDate(e.target.value)}
-              InputProps={{ disableUnderline: true }}
-              sx={{ minWidth: 130 }}
-            />
-          )}
-
-          {filterType !== "all" && (
-            <Chip
-              label={`${sales.length} records`}
-              size="small"
-              color="primary"
-              variant="filled"
-              sx={{
-                borderRadius: "6px",
-                fontWeight: 600,
-                bgcolor: alpha(theme.palette.primary.main, 0.1),
-                color: 'text.primary',
-              }}
-            />
-          )}
-        </Paper>
-      </Stack>
-
-      <Grid container spacing={3} mb={3}>
-        {/* Profile Card */}
-        <Grid item xs={12} md={4}>
-          <Card
+    <Box sx={{ p: 3, maxWidth: 1400, margin: "0 auto" }}>
+      <DashboardHeader
+        title={employee?.name || "Employee Commission"}
+        showDateFilters={false}
+        onRefresh={fetchSales}
+        actions={
+          <Paper
             elevation={0}
             sx={{
-              height: "100%",
+              px: 1.5,
+              py: 0.5,
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              borderRadius: "12px",
               border: `1px solid ${theme.palette.divider}`,
-              borderRadius: 3,
+              bgcolor: theme.palette.background.paper,
+              gap: 1.5,
             }}
           >
-            <CardContent>
-              <Stack spacing={2.5}>
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="center"
+            <Stack direction="row" alignItems="center" spacing={0.75}>
+              <Filter size={15} color={theme.palette.text.secondary} />
+              <Typography
+                variant="caption"
+                fontWeight={800}
+                color="text.secondary"
+                sx={{ textTransform: "uppercase", letterSpacing: "0.04em" }}
+              >
+                Period
+              </Typography>
+            </Stack>
+
+            <TextField
+              select
+              variant="standard"
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as any)}
+              InputProps={{ disableUnderline: true }}
+              sx={{
+                minWidth: 96,
+                "& .MuiSelect-select": { fontWeight: 700, fontSize: "0.85rem" },
+              }}
+            >
+              <MenuItem value="month">Month</MenuItem>
+              <MenuItem value="date">Date</MenuItem>
+              <MenuItem value="all">All Time</MenuItem>
+            </TextField>
+
+            {filterType !== "all" && (
+              <Divider orientation="vertical" flexItem sx={{ height: 20, my: "auto" }} />
+            )}
+
+            {filterType === "month" && (
+              <Stack direction="row" spacing={1}>
+                <TextField
+                  select
+                  variant="standard"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  InputProps={{ disableUnderline: true }}
+                  sx={{
+                    minWidth: 105,
+                    "& .MuiSelect-select": { fontWeight: 600, fontSize: "0.85rem" },
+                  }}
                 >
-                  <Typography
-                    variant="subtitle2"
-                    color="text.secondary"
-                    fontWeight={700}
+                  {months.map((m) => (
+                    <MenuItem key={m.value} value={m.value}>
+                      {m.label}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  select
+                  variant="standard"
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(Number(e.target.value))}
+                  InputProps={{ disableUnderline: true }}
+                  sx={{
+                    minWidth: 68,
+                    "& .MuiSelect-select": { fontWeight: 600, fontSize: "0.85rem" },
+                  }}
+                >
+                  {years.map((y) => (
+                    <MenuItem key={y} value={y}>
+                      {y}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Stack>
+            )}
+
+            {filterType === "date" && (
+              <TextField
+                type="date"
+                variant="standard"
+                value={specificDate}
+                onChange={(e) => setSpecificDate(e.target.value)}
+                InputProps={{ disableUnderline: true }}
+                sx={{
+                  minWidth: 132,
+                  "& input": { fontWeight: 600, fontSize: "0.85rem" },
+                }}
+              />
+            )}
+
+            <Chip
+              label={`${sales.length} bills`}
+              size="small"
+              sx={{
+                borderRadius: "8px",
+                fontWeight: 700,
+                fontSize: "0.75rem",
+                bgcolor: alpha(theme.palette.primary.main, 0.08),
+                color: "primary.main",
+              }}
+            />
+          </Paper>
+        }
+      />
+
+      {/* Profile & Performance Summary Grid */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", md: "1fr 1.15fr 1.15fr" },
+          gap: 2.5,
+          mb: 3,
+        }}
+      >
+        {/* Profile Card */}
+        <Card
+          elevation={0}
+          sx={{
+            border: `1px solid ${theme.palette.divider}`,
+            borderRadius: 3,
+            bgcolor: theme.palette.background.paper,
+          }}
+        >
+          <CardContent sx={{ p: 2.5 }}>
+            <Stack spacing={2}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  fontWeight={800}
+                  sx={{ textTransform: "uppercase", letterSpacing: "0.06em" }}
+                >
+                  Employee Profile
+                </Typography>
+                <Chip
+                  label={employee?.is_active ? "Active" : "Inactive"}
+                  size="small"
+                  color={employee?.is_active ? "success" : "default"}
+                  sx={{ fontWeight: 700, height: 22 }}
+                />
+              </Stack>
+
+              <Stack spacing={1.5}>
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <Box
+                    sx={{
+                      p: 1,
+                      borderRadius: 2,
+                      bgcolor: alpha(theme.palette.primary.main, 0.08),
+                      color: theme.palette.primary.main,
+                      display: "flex",
+                    }}
                   >
-                    PROFILE
-                  </Typography>
-                  <Chip
-                    label={employee?.is_active ? "Active" : "Inactive"}
-                    size="small"
-                    color={employee?.is_active ? "success" : "default"}
-                    sx={{ fontWeight: 600, height: 24 }}
-                  />
+                    <Phone size={16} />
+                  </Box>
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">
+                      Phone
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700}>
+                      {employee?.phone || "N/A"}
+                    </Typography>
+                  </Box>
                 </Stack>
-                <Stack spacing={2}>
-                  <Stack direction="row" spacing={2} alignItems="center">
-                    <Box
-                      p={1}
-                      borderRadius={2}
-                      bgcolor={alpha(theme.palette.grey[500], 0.1)}
+
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <Box
+                    sx={{
+                      p: 1,
+                      borderRadius: 2,
+                      bgcolor: alpha(theme.palette.info.main, 0.08),
+                      color: theme.palette.info.main,
+                      display: "flex",
+                    }}
+                  >
+                    <Briefcase size={16} />
+                  </Box>
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">
+                      Role
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      fontWeight={700}
+                      sx={{ textTransform: "capitalize" }}
                     >
-                      <Phone size={18} color={theme.palette.text.secondary} />
-                    </Box>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Phone
-                      </Typography>
-                      <Typography fontWeight={500}>
-                        {employee?.phone || "N/A"}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                  <Stack direction="row" spacing={2} alignItems="center">
-                    <Box
-                      p={1}
-                      borderRadius={2}
-                      bgcolor={alpha(theme.palette.grey[500], 0.1)}
-                    >
-                      <Briefcase
-                        size={18}
-                        color={theme.palette.text.secondary}
-                      />
-                    </Box>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Role
-                      </Typography>
-                      <Typography
-                        fontWeight={500}
-                        sx={{ textTransform: "capitalize" }}
-                      >
-                        {employee?.role}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                  <Stack direction="row" spacing={2} alignItems="center">
-                    <Box
-                      p={1}
-                      borderRadius={2}
-                      bgcolor={alpha(theme.palette.grey[500], 0.1)}
-                    >
-                      <Percent size={18} color={theme.palette.text.secondary} />
-                    </Box>
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Commission Rate
-                      </Typography>
-                      <Typography fontWeight={500}>
-                        {employee?.commission_rate}%
-                      </Typography>
-                    </Box>
-                  </Stack>
+                      {employee?.role || "Staff"}
+                    </Typography>
+                  </Box>
+                </Stack>
+
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <Box
+                    sx={{
+                      p: 1,
+                      borderRadius: 2,
+                      bgcolor: alpha(theme.palette.secondary.main, 0.12),
+                      color: theme.palette.warning.dark,
+                      display: "flex",
+                    }}
+                  >
+                    <Percent size={16} />
+                  </Box>
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">
+                      Commission Rate
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700}>
+                      {employee?.commission_rate ?? 0}%
+                    </Typography>
+                  </Box>
                 </Stack>
               </Stack>
-            </CardContent>
-          </Card>
-        </Grid>
+            </Stack>
+          </CardContent>
+        </Card>
 
-        {/* Stats Card */}
-        <Grid item xs={12} md={8}>
-          <Grid container spacing={3} height="100%">
-            <Grid item xs={12} sm={6}>
-              <Card
-                elevation={0}
+        {/* Total Sales Generated Card */}
+        <Card
+          elevation={0}
+          sx={{
+            bgcolor: alpha(theme.palette.primary.main, 0.04),
+            border: `1px solid ${alpha(theme.palette.primary.main, 0.18)}`,
+            borderRadius: 3,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <CardContent sx={{ p: 2.5, height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                fontWeight={800}
+                sx={{ textTransform: "uppercase", letterSpacing: "0.06em" }}
+              >
+                Total Sales Generated
+              </Typography>
+              <Box
                 sx={{
-                  bgcolor: alpha(theme.palette.primary.main, 0.05),
-                  border: `1px solid ${alpha(theme.palette.primary.main, 0.2)}`,
-                  borderRadius: 3,
-                  height: "100%",
+                  width: 36,
+                  height: 36,
+                  borderRadius: 2,
+                  bgcolor: alpha(theme.palette.primary.main, 0.12),
+                  color: theme.palette.primary.main,
                   display: "flex",
-                  flexDirection: "column",
+                  alignItems: "center",
                   justifyContent: "center",
                 }}
               >
-                <CardContent>
-                  <Stack spacing={1}>
-                    <Box
-                      width={40}
-                      height={40}
-                      borderRadius="12px"
-                      bgcolor={alpha(theme.palette.primary.main, 0.2)}
-                      display="flex"
-                      alignItems="center"
-                      justifyContent="center"
-                      color="#111827"
-                      mb={1}
-                    >
-                      <TrendingUp size={20} />
-                    </Box>
-                    <Typography
-                      variant="subtitle2"
-                      color="text.secondary"
-                      fontWeight={600}
-                    >
-                      Total Sales Generated
-                    </Typography>
-                    <Typography
-                      variant="h3"
-                      fontWeight={800}
-                      color="#111827"
-                      sx={{ letterSpacing: -1 }}
-                    >
-                      ₹{totalSales.toLocaleString("en-IN")}
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      fontWeight={600}
-                      color="primary.dark"
-                    >
-                      {filterType === "all"
-                        ? "Lifetime Total"
-                        : "Selected Period"}
-                    </Typography>
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
-            <Grid item xs={12} sm={6}>
-              <Card
-                elevation={0}
+                <TrendingUp size={18} />
+              </Box>
+            </Stack>
+
+            <Typography
+              fontWeight={800}
+              color="text.primary"
+              sx={{
+                fontSize: "clamp(1.5rem, 2.4vw, 2.25rem)",
+                letterSpacing: "-0.5px",
+                my: 1.5,
+                wordBreak: "break-word",
+              }}
+            >
+              ₹{totalSales.toLocaleString("en-IN")}
+            </Typography>
+
+            <Stack direction="row" alignItems="center" spacing={0.75}>
+              <Receipt size={14} color={theme.palette.primary.main} />
+              <Typography variant="caption" fontWeight={600} color="text.secondary">
+                {filterType === "all"
+                  ? "Lifetime Total"
+                  : filterType === "month"
+                    ? `${selectedMonthLabel} ${selectedYear}`
+                    : specificDate}{" "}
+                · {sales.length} invoices
+              </Typography>
+            </Stack>
+          </CardContent>
+        </Card>
+
+        {/* Total Commission Earned Card */}
+        <Card
+          elevation={0}
+          sx={{
+            bgcolor: alpha(theme.palette.success.main, 0.04),
+            border: `1px solid ${alpha(theme.palette.success.main, 0.2)}`,
+            borderRadius: 3,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <CardContent sx={{ p: 2.5, height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                fontWeight={800}
+                sx={{ textTransform: "uppercase", letterSpacing: "0.06em" }}
+              >
+                Total Commission Earned
+              </Typography>
+              <Box
                 sx={{
-                  bgcolor: alpha(theme.palette.success.main, 0.05),
-                  border: `1px solid ${alpha(theme.palette.success.main, 0.2)}`,
-                  borderRadius: 3,
-                  height: "100%",
+                  width: 36,
+                  height: 36,
+                  borderRadius: 2,
+                  bgcolor: alpha(theme.palette.success.main, 0.14),
+                  color: theme.palette.success.main,
                   display: "flex",
-                  flexDirection: "column",
+                  alignItems: "center",
                   justifyContent: "center",
                 }}
               >
-                <CardContent>
-                  <Stack spacing={1}>
-                    <Box
-                      width={40}
-                      height={40}
-                      borderRadius="12px"
-                      bgcolor={alpha(theme.palette.success.main, 0.2)}
-                      display="flex"
-                      alignItems="center"
-                      justifyContent="center"
-                      color="success.main"
-                      mb={1}
-                    >
-                      <Percent size={20} />
-                    </Box>
-                    <Typography
-                      variant="subtitle2"
-                      color="text.secondary"
-                      fontWeight={600}
-                    >
-                      Total Commission Earned
-                    </Typography>
-                    <Typography
-                      variant="h3"
-                      fontWeight={800}
-                      color="success.main"
-                      sx={{ letterSpacing: -1 }}
-                    >
-                      ₹{totalCommission.toLocaleString("en-IN")}
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      fontWeight={600}
-                      color="success.dark"
-                    >
-                      Based on {employee?.commission_rate}% rate
-                    </Typography>
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
-          </Grid>
-        </Grid>
-      </Grid>
+                <Percent size={18} />
+              </Box>
+            </Stack>
+
+            <Typography
+              fontWeight={800}
+              color="success.main"
+              sx={{
+                fontSize: "clamp(1.5rem, 2.4vw, 2.25rem)",
+                letterSpacing: "-0.5px",
+                my: 1.5,
+                wordBreak: "break-word",
+              }}
+            >
+              ₹{totalCommission.toLocaleString("en-IN")}
+            </Typography>
+
+            <Typography variant="caption" fontWeight={600} color="success.dark">
+              Calculated at {employee?.commission_rate ?? 0}% commission rate
+            </Typography>
+          </CardContent>
+        </Card>
+      </Box>
 
       {/* Sales Table */}
-      <DataTable
-        rows={sales}
-        columns={columns}
-        actions={[]}
-        loading={salesLoading}
-        total={sales.length}
-        page={0}
-        rowsPerPage={100}
-        onPageChange={() => {}}
-        onRowsPerPageChange={() => {}}
-      />
+      <Paper
+        elevation={0}
+        sx={{
+          borderRadius: 3,
+          overflow: "hidden",
+          border: `1px solid ${theme.palette.divider}`,
+        }}
+      >
+        <DataTable
+          rows={paginatedSales}
+          columns={columns}
+          actions={[]}
+          loading={salesLoading}
+          total={sales.length}
+          page={page}
+          rowsPerPage={rowsPerPage}
+          onPageChange={(newPage) => setPage(newPage)}
+          onRowsPerPageChange={(newLimit) => {
+            setRowsPerPage(newLimit);
+            setPage(0);
+          }}
+        />
+      </Paper>
     </Box>
   );
 }
