@@ -165,14 +165,18 @@ export function startServer(dbPath, userDataPath) {
   if (userDataPath) {
     const imagesPath = path.join(userDataPath, "images");
     app.use("/images", express.static(imagesPath));
-    
+
     const tempPdfsPath = path.join(userDataPath, "temp_pdfs");
     if (!fs.existsSync(tempPdfsPath)) {
-      try { fs.mkdirSync(tempPdfsPath, { recursive: true }); } catch (e) {}
+      try {
+        fs.mkdirSync(tempPdfsPath, { recursive: true });
+      } catch (e) {}
     }
     app.use("/temp-pdfs", express.static(tempPdfsPath));
 
-    backendLogger.info(`[BACKEND] Serving images from: ${imagesPath}, temp_pdfs from: ${tempPdfsPath}`);
+    backendLogger.info(
+      `[BACKEND] Serving images from: ${imagesPath}, temp_pdfs from: ${tempPdfsPath}`,
+    );
   } else {
     backendLogger.warn(
       "[BACKEND] No userDataPath provided. Images and temp_pdfs will not be served.",

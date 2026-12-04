@@ -324,12 +324,37 @@ export default function VariantMatrixModal({
   };
 
   useEffect(() => {
+    if (initialVariants && initialVariants.length > 0 && presets.length > 0) {
+      const existingDim1s = initialVariants
+        .map((v) => String(v.dim1_value || "").trim().toLowerCase())
+        .filter(Boolean);
+
+      const presetMatchesAll = (p?: AttributePreset | null) => {
+        if (!p?.values) return false;
+        const pVals = p.values
+          .filter((v) => (v.dimension_index ?? 1) === 1)
+          .map((v) => String(v.value_name || v.value || "").trim().toLowerCase());
+        return existingDim1s.every((d) => pVals.includes(d));
+      };
+
+      if (initialPreset && presetMatchesAll(initialPreset)) {
+        setSelectedPreset(initialPreset);
+        return;
+      }
+
+      const bestMatch = presets.find((p) => presetMatchesAll(p));
+      if (bestMatch) {
+        setSelectedPreset(bestMatch);
+        return;
+      }
+    }
+
     if (initialPreset) {
       setSelectedPreset(initialPreset);
     } else if (presets.length > 0 && !selectedPreset) {
       setSelectedPreset(presets[0]);
     }
-  }, [initialPreset, presets]);
+  }, [open, initialPreset, presets, initialVariants]);
 
   useEffect(() => {
     if (defaultMrp !== undefined && defaultMrp !== null) {
@@ -342,15 +367,28 @@ export default function VariantMatrixModal({
     }
   }, [defaultMrp, defaultMop, defaultPurchaseRate]);
 
-  // Extract dimension values
-  const dim1Values = useMemo(
-    () =>
+  // Extract dimension values (and include any custom/existing dim1_value from initialVariants so saved variants always show)
+  const dim1Values = useMemo(() => {
+    const base =
       selectedPreset?.values
         ?.filter((v) => (v.dimension_index ?? 1) === 1)
         .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
-        .map((v) => v.value_name || v.value) || ["Standard"],
-    [selectedPreset]
-  );
+        .map((v) => v.value_name || v.value) || ["Standard"];
+
+    if (initialVariants && initialVariants.length > 0) {
+      const extra: string[] = [];
+      initialVariants.forEach((v) => {
+        const d1 = v.dim1_value ? String(v.dim1_value).trim() : "";
+        if (d1 && !base.includes(d1) && !extra.includes(d1)) {
+          extra.push(d1);
+        }
+      });
+      if (extra.length > 0) {
+        return [...base, ...extra];
+      }
+    }
+    return base;
+  }, [selectedPreset, initialVariants]);
 
   const dim2Name = selectedPreset?.dim2_name || "Color";
   const dim2Values = useMemo(
@@ -503,7 +541,7 @@ export default function VariantMatrixModal({
     }, 60);
 
     return () => clearTimeout(focusTimer);
-  }, [open, selectedPreset]);
+  }, [open, selectedPreset, initialVariants]);
 
   // Visible size columns (supports hiding 0-qty columns when toggled)
   const visibleDim1Values = useMemo(() => {
@@ -862,8 +900,20 @@ export default function VariantMatrixModal({
     fieldType: "article" | "color" | "quick" | "mop" | "mrp",
     row: MatrixRowState
   ) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.key.toLowerCase() === "s")) {
+    // Block Ctrl+S inside VariantMatrixModal so it never prematurely saves the parent Batch Modal
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
+    // Save Variants with Ctrl+Enter or Alt+S
+    if (
+      ((e.ctrlKey || e.metaKey) && e.key === "Enter") ||
+      (e.altKey && e.key.toLowerCase() === "s")
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
       handleSave();
       return;
     }
@@ -949,8 +999,20 @@ export default function VariantMatrixModal({
     cIdx: number,
     row: MatrixRowState
   ) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.key.toLowerCase() === "s")) {
+    // Block Ctrl+S inside VariantMatrixModal so it never prematurely saves the parent Batch Modal
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
+    // Save Variants with Ctrl+Enter or Alt+S
+    if (
+      ((e.ctrlKey || e.metaKey) && e.key === "Enter") ||
+      (e.altKey && e.key.toLowerCase() === "s")
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
       handleSave();
       return;
     }
@@ -1013,11 +1075,20 @@ export default function VariantMatrixModal({
     }
   };
 
-  // Modal-level keyboard shortcuts (Ctrl+S, Ctrl+Enter, Alt+N, Alt+R)
+  // Modal-level keyboard shortcuts (Ctrl+Enter / Alt+S to save variants, Alt+N to add row, Alt+R to repeat last; block Ctrl+S)
   useEffect(() => {
     if (!open) return;
     const handleGlobalKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "s" || e.key === "Enter")) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        // Intercept Ctrl+S so the parent Batch Modal never submits before variants are confirmed
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (
+        ((e.ctrlKey || e.metaKey) && e.key === "Enter") ||
+        (e.altKey && e.key.toLowerCase() === "s")
+      ) {
         e.preventDefault();
         e.stopPropagation();
         handleSave();
@@ -1066,45 +1137,65 @@ export default function VariantMatrixModal({
   ).length;
 
   const handleSave = () => {
-    // Save any active row patterns to cache for future repeats
+    const validVariants: VariantMatrixCell[] = [];
+
     rows.forEach((r) => {
+      const parsedFromQuick = r.quickPattern.trim()
+        ? parseQuickPattern(r.quickPattern, dim1Values)
+        : null;
+
       const summary =
         r.quickPattern.trim() ||
         summarizeRowToPattern(r.id, cellMap, dim1Values);
       if (summary && parseQuickPattern(summary, dim1Values)) {
         savePatternToCache(summary, selectedPreset?.id);
       }
+
+      const art = (r.articleNo || articleNo || "ART-1").trim();
+      const col = (r.color || "").trim();
+
+      dim1Values.forEach((d1) => {
+        const key = `${r.id}_${d1}`;
+        const cell = cellMap[key];
+        const qty =
+          cell?.quantity && cell.quantity > 0
+            ? cell.quantity
+            : parsedFromQuick?.[d1] || 0;
+
+        if (qty > 0) {
+          const size = String(d1).trim();
+          const skuStr = cell?.sku || `${art}-${col ? `${col}-` : ""}${size}`;
+          const finalMrp =
+            cell?.mrp !== undefined && cell?.mrp !== null
+              ? cell.mrp
+              : r.rowMrp !== undefined && r.rowMrp !== ""
+              ? Number(r.rowMrp)
+              : globalMrp !== ""
+              ? Number(globalMrp)
+              : undefined;
+          const finalMop =
+            cell?.mop !== undefined && cell?.mop !== null
+              ? cell.mop
+              : r.rowMop !== undefined && r.rowMop !== ""
+              ? Number(r.rowMop)
+              : globalMop !== ""
+              ? Number(globalMop)
+              : undefined;
+
+          validVariants.push({
+            ...cell,
+            article_no: art,
+            dim1_value: size,
+            dim2_value: col,
+            quantity: qty,
+            mrp: finalMrp,
+            mop: finalMop,
+            sku: skuStr,
+          });
+        }
+      });
     });
 
-    const validVariants = Object.values(cellMap)
-      .filter((c) => c.quantity > 0)
-      .map((c) => {
-        const art = (c.article_no || articleNo || "ART-1").trim();
-        const col = (c.dim2_value || "").trim();
-        const size = (c.dim1_value || "").trim();
-        const skuStr = c.sku || `${art}-${col ? `${col}-` : ""}${size}`;
-        const finalMrp =
-          c.mrp !== undefined && c.mrp !== null
-            ? c.mrp
-            : globalMrp !== ""
-            ? Number(globalMrp)
-            : undefined;
-        const finalMop =
-          c.mop !== undefined && c.mop !== null
-            ? c.mop
-            : globalMop !== ""
-            ? Number(globalMop)
-            : undefined;
-
-        return {
-          ...c,
-          article_no: art,
-          dim2_value: col,
-          mrp: finalMrp,
-          mop: finalMop,
-          sku: skuStr,
-        };
-      });
     onSave(validVariants);
     onClose();
   };
@@ -1117,6 +1208,7 @@ export default function VariantMatrixModal({
       fullWidth
       disableAutoFocus
       disableEnforceFocus
+      disableRestoreFocus
       PaperProps={{
         sx: { borderRadius: 3, p: 1 },
       }}
@@ -1141,8 +1233,9 @@ export default function VariantMatrixModal({
               </Typography>
               <Typography variant="caption" color="text.secondary">
                 <b>Enter Flow:</b> Article No (Batch No) → {dim2Name} (optional) →{" "}
-                <b>Quick Set (e.g. 2-4*2)</b> → Confirm | <b>Ctrl+S / Ctrl+Enter:</b>{" "}
-                Save | <b>Alt+R:</b> Repeat Last | <b>Alt+N:</b> Add Row
+                <b>Quick Set (e.g. 2-4*2)</b> → Confirm |{" "}
+                <b>Ctrl+Enter / Alt+S:</b> Confirm Variants | <b>Alt+R:</b> Repeat Last |{" "}
+                <b>Alt+N:</b> Add Row
               </Typography>
             </Box>
           </Stack>
@@ -2096,7 +2189,7 @@ export default function VariantMatrixModal({
           startIcon={<CheckCircle2 size={18} />}
           sx={{ borderRadius: 2, px: 3, fontWeight: 700 }}
         >
-          Confirm {totalQuantity} Pcs Matrix (Enter / Ctrl+S)
+          Confirm {totalQuantity} Pcs Matrix (Enter / Ctrl+Enter / Alt+S)
         </Button>
       </DialogActions>
     </Dialog>

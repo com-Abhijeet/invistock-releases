@@ -6,8 +6,6 @@ import {
   Paper,
   Button,
   Stack,
-  Breadcrumbs,
-  Link,
   TextField,
   InputAdornment,
   Chip,
@@ -16,15 +14,24 @@ import {
   FormControl,
   InputLabel,
   IconButton,
+  alpha,
+  useTheme,
+  Collapse,
 } from "@mui/material";
 import {
-  ArrowLeft,
   Search,
   Printer,
   Boxes,
   Barcode as BarcodeIcon,
   CheckSquare,
   Square,
+  Tag,
+  Palette,
+  Ruler,
+  Layers,
+  ChevronDown,
+  ChevronUp,
+  X,
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -46,6 +53,7 @@ interface BatchItemOption {
 export default function ProductVariantsPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const theme = useTheme();
   const [searchParams] = useSearchParams();
   const initialBatchId = searchParams.get("batchId");
 
@@ -60,6 +68,12 @@ export default function ProductVariantsPage() {
     initialBatchId ? String(initialBatchId) : "all"
   );
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [showStats, setShowStats] = useState(true);
+  const [statFilter, setStatFilter] = useState<{
+    type: "article" | "color" | "size" | "both";
+    key: string;
+    label: string;
+  } | null>(null);
 
   // Selection for bulk label printing
   const [selectedVariantIds, setSelectedVariantIds] = useState<Set<number>>(new Set());
@@ -108,8 +122,8 @@ export default function ProductVariantsPage() {
     }
   };
 
-  // Client-side filtering by Search Keyword, Batch, and Stock status
-  const filteredVariants = useMemo(() => {
+  // Base filtering by Search Keyword, Batch, and Stock status
+  const baseFilteredVariants = useMemo(() => {
     return variants.filter((v) => {
       // Batch filter
       if (selectedBatchId !== "all" && String(v.batch_id) !== selectedBatchId) {
@@ -143,6 +157,101 @@ export default function ProductVariantsPage() {
       return true;
     });
   }, [variants, search, selectedBatchId, inStockOnly]);
+
+  // Stock breakdown stats by Article No, Color, Size, and Color x Size
+  const variantStats = useMemo(() => {
+    const articleMap = new Map<string, { label: string; units: number; count: number }>();
+    const colorMap = new Map<string, { label: string; units: number; count: number }>();
+    const sizeMap = new Map<string, { label: string; units: number; count: number }>();
+    const bothMap = new Map<
+      string,
+      { key: string; color: string; size: string; units: number; count: number }
+    >();
+
+    let totalUnits = 0;
+
+    for (const v of baseFilteredVariants) {
+      const qty = Number(v.quantity || 0);
+      totalUnits += qty;
+
+      const article = (v.article_no || "").trim() || "Unassigned";
+      const color = (v.dim1_value || "").trim() || "Unspecified";
+      const size = (v.dim2_value || "").trim() || "Unspecified";
+      const bothKey = `${color}|||${size}`;
+
+      const aEntry = articleMap.get(article) || { label: article, units: 0, count: 0 };
+      aEntry.units += qty;
+      aEntry.count += 1;
+      articleMap.set(article, aEntry);
+
+      const cEntry = colorMap.get(color) || { label: color, units: 0, count: 0 };
+      cEntry.units += qty;
+      cEntry.count += 1;
+      colorMap.set(color, cEntry);
+
+      const sEntry = sizeMap.get(size) || { label: size, units: 0, count: 0 };
+      sEntry.units += qty;
+      sEntry.count += 1;
+      sizeMap.set(size, sEntry);
+
+      const bEntry = bothMap.get(bothKey) || {
+        key: bothKey,
+        color,
+        size,
+        units: 0,
+        count: 0,
+      };
+      bEntry.units += qty;
+      bEntry.count += 1;
+      bothMap.set(bothKey, bEntry);
+    }
+
+    const sortByUnitsThenLabel = <T extends { label: string; units: number }>(arr: T[]) =>
+      arr.sort((a, b) =>
+        b.units !== a.units
+          ? b.units - a.units
+          : a.label.localeCompare(b.label, undefined, { numeric: true })
+      );
+
+    return {
+      totalUnits,
+      totalVariants: baseFilteredVariants.length,
+      byArticle: sortByUnitsThenLabel(Array.from(articleMap.values())),
+      byColor: sortByUnitsThenLabel(Array.from(colorMap.values())),
+      bySize: sortByUnitsThenLabel(Array.from(sizeMap.values())),
+      byBoth: Array.from(bothMap.values()).sort((a, b) =>
+        b.units !== a.units
+          ? b.units - a.units
+          : a.color.localeCompare(b.color, undefined, { numeric: true }) ||
+            a.size.localeCompare(b.size, undefined, { numeric: true })
+      ),
+    };
+  }, [baseFilteredVariants]);
+
+  // Apply optional stat chip drill-down filter on top of baseFilteredVariants
+  const filteredVariants = useMemo(() => {
+    if (!statFilter) return baseFilteredVariants;
+    return baseFilteredVariants.filter((v) => {
+      const article = (v.article_no || "").trim() || "Unassigned";
+      const color = (v.dim1_value || "").trim() || "Unspecified";
+      const size = (v.dim2_value || "").trim() || "Unspecified";
+      if (statFilter.type === "article") return article === statFilter.key;
+      if (statFilter.type === "color") return color === statFilter.key;
+      if (statFilter.type === "size") return size === statFilter.key;
+      return `${color}|||${size}` === statFilter.key;
+    });
+  }, [baseFilteredVariants, statFilter]);
+
+  const handleToggleStatFilter = (
+    type: "article" | "color" | "size" | "both",
+    key: string,
+    label: string
+  ) => {
+    setPage(0);
+    setStatFilter((prev) =>
+      prev && prev.type === type && prev.key === key ? null : { type, key, label }
+    );
+  };
 
   const toggleSelectAll = () => {
     if (selectedVariantIds.size === filteredVariants.length && filteredVariants.length > 0) {
@@ -294,37 +403,10 @@ export default function ProductVariantsPage() {
 
   return (
     <Box sx={{ p: 3, maxWidth: 1400, margin: "0 auto" }}>
-      {/* Breadcrumbs */}
-      <Stack direction="row" alignItems="center" spacing={1} mb={2}>
-        <Button
-          startIcon={<ArrowLeft size={16} />}
-          onClick={() => navigate(`/products/${id}/batches`)}
-          size="small"
-          sx={{ textTransform: "none", color: "text.secondary" }}
-        >
-          Back to Batches
-        </Button>
-        <Breadcrumbs separator="›" aria-label="breadcrumb">
-          <Link
-            underline="hover"
-            color="inherit"
-            onClick={() => navigate("/products")}
-            sx={{ cursor: "pointer" }}
-          >
-            Products
-          </Link>
-          <Typography color="text.primary" fontWeight={600}>
-            {product?.name || "Product"}
-          </Typography>
-          <Typography color="text.primary" fontWeight={600}>
-            Variants
-          </Typography>
-        </Breadcrumbs>
-      </Stack>
-
       <DashboardHeader
         title={`Variants: ${product?.name || ""}`}
         showDateFilters={false}
+        onRefresh={loadData}
         actions={
           <Stack direction="row" spacing={1.5}>
             <Button
@@ -351,6 +433,277 @@ export default function ProductVariantsPage() {
           </Stack>
         }
       />
+
+      {/* Variant Stock Breakdown Stats */}
+      {!loading && variants.length > 0 && (
+        <Paper
+          elevation={0}
+          sx={{
+            p: 2,
+            mb: 2.5,
+            borderRadius: 3,
+            border: `1px solid ${theme.palette.divider}`,
+            bgcolor: theme.palette.background.paper,
+          }}
+        >
+          <Stack
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            flexWrap="wrap"
+            gap={1}
+            sx={{ mb: showStats ? 1.75 : 0 }}
+          >
+            <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap">
+              <Typography variant="subtitle2" fontWeight={800} color="text.primary">
+                Stock Breakdown
+              </Typography>
+              <Chip
+                size="small"
+                label={`${variantStats.totalUnits.toLocaleString()} Total Units`}
+                color="success"
+                variant="outlined"
+                sx={{ fontWeight: 700, fontSize: "0.75rem" }}
+              />
+              <Chip
+                size="small"
+                label={`${variantStats.totalVariants} Variants`}
+                variant="outlined"
+                sx={{ fontWeight: 600, fontSize: "0.75rem" }}
+              />
+              {statFilter && (
+                <Chip
+                  size="small"
+                  color="primary"
+                  label={`Filtered: ${statFilter.label}`}
+                  onDelete={() => {
+                    setStatFilter(null);
+                    setPage(0);
+                  }}
+                  deleteIcon={<X size={14} />}
+                  sx={{ fontWeight: 700, fontSize: "0.75rem" }}
+                />
+              )}
+            </Stack>
+
+            <Button
+              size="small"
+              onClick={() => setShowStats((prev) => !prev)}
+              endIcon={showStats ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              sx={{ textTransform: "none", fontWeight: 600, color: "text.secondary" }}
+            >
+              {showStats ? "Hide Stats" : "Show Stats"}
+            </Button>
+          </Stack>
+
+          <Collapse in={showStats}>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "1fr 1fr",
+                  lg: "repeat(4, 1fr)",
+                },
+                gap: 1.5,
+              }}
+            >
+              {/* By Article No */}
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2.5,
+                  border: `1px solid ${theme.palette.divider}`,
+                  bgcolor: alpha(theme.palette.primary.main, 0.02),
+                }}
+              >
+                <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Stack direction="row" alignItems="center" spacing={0.75}>
+                    <Tag size={15} color={theme.palette.primary.main} />
+                    <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      By Article No ({variantStats.byArticle.length})
+                    </Typography>
+                  </Stack>
+                </Stack>
+                <Stack
+                  direction="row"
+                  flexWrap="wrap"
+                  gap={0.75}
+                  sx={{ maxHeight: 120, overflowY: "auto", pr: 0.5 }}
+                >
+                  {variantStats.byArticle.map((item) => {
+                    const active =
+                      statFilter?.type === "article" && statFilter.key === item.label;
+                    return (
+                      <Chip
+                        key={item.label}
+                        size="small"
+                        clickable
+                        onClick={() =>
+                          handleToggleStatFilter("article", item.label, `Article ${item.label}`)
+                        }
+                        color={active ? "primary" : "default"}
+                        variant={active ? "filled" : "outlined"}
+                        label={`${item.label} · ${item.units}`}
+                        sx={{
+                          fontWeight: 700,
+                          fontSize: "0.75rem",
+                          borderColor: active ? undefined : theme.palette.divider,
+                        }}
+                      />
+                    );
+                  })}
+                </Stack>
+              </Box>
+
+              {/* By Color / Attr 1 */}
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2.5,
+                  border: `1px solid ${theme.palette.divider}`,
+                  bgcolor: alpha(theme.palette.info.main, 0.02),
+                }}
+              >
+                <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Stack direction="row" alignItems="center" spacing={0.75}>
+                    <Palette size={15} color={theme.palette.info.main} />
+                    <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      By Color ({variantStats.byColor.length})
+                    </Typography>
+                  </Stack>
+                </Stack>
+                <Stack
+                  direction="row"
+                  flexWrap="wrap"
+                  gap={0.75}
+                  sx={{ maxHeight: 120, overflowY: "auto", pr: 0.5 }}
+                >
+                  {variantStats.byColor.map((item) => {
+                    const active =
+                      statFilter?.type === "color" && statFilter.key === item.label;
+                    return (
+                      <Chip
+                        key={item.label}
+                        size="small"
+                        clickable
+                        onClick={() =>
+                          handleToggleStatFilter("color", item.label, `Color ${item.label}`)
+                        }
+                        color={active ? "info" : "default"}
+                        variant={active ? "filled" : "outlined"}
+                        label={`${item.label} · ${item.units}`}
+                        sx={{
+                          fontWeight: 700,
+                          fontSize: "0.75rem",
+                          borderColor: active ? undefined : theme.palette.divider,
+                        }}
+                      />
+                    );
+                  })}
+                </Stack>
+              </Box>
+
+              {/* By Size / Attr 2 */}
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2.5,
+                  border: `1px solid ${theme.palette.divider}`,
+                  bgcolor: alpha(theme.palette.secondary.main, 0.02),
+                }}
+              >
+                <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Stack direction="row" alignItems="center" spacing={0.75}>
+                    <Ruler size={15} color={theme.palette.secondary.main} />
+                    <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      By Size ({variantStats.bySize.length})
+                    </Typography>
+                  </Stack>
+                </Stack>
+                <Stack
+                  direction="row"
+                  flexWrap="wrap"
+                  gap={0.75}
+                  sx={{ maxHeight: 120, overflowY: "auto", pr: 0.5 }}
+                >
+                  {variantStats.bySize.map((item) => {
+                    const active =
+                      statFilter?.type === "size" && statFilter.key === item.label;
+                    return (
+                      <Chip
+                        key={item.label}
+                        size="small"
+                        clickable
+                        onClick={() =>
+                          handleToggleStatFilter("size", item.label, `Size ${item.label}`)
+                        }
+                        color={active ? "secondary" : "default"}
+                        variant={active ? "filled" : "outlined"}
+                        label={`${item.label} · ${item.units}`}
+                        sx={{
+                          fontWeight: 700,
+                          fontSize: "0.75rem",
+                          borderColor: active ? undefined : theme.palette.divider,
+                        }}
+                      />
+                    );
+                  })}
+                </Stack>
+              </Box>
+
+              {/* By Color & Size */}
+              <Box
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2.5,
+                  border: `1px solid ${theme.palette.divider}`,
+                  bgcolor: alpha(theme.palette.success.main, 0.02),
+                }}
+              >
+                <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Stack direction="row" alignItems="center" spacing={0.75}>
+                    <Layers size={15} color={theme.palette.success.main} />
+                    <Typography variant="caption" fontWeight={800} color="text.secondary" sx={{ textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      Color × Size ({variantStats.byBoth.length})
+                    </Typography>
+                  </Stack>
+                </Stack>
+                <Stack
+                  direction="row"
+                  flexWrap="wrap"
+                  gap={0.75}
+                  sx={{ maxHeight: 120, overflowY: "auto", pr: 0.5 }}
+                >
+                  {variantStats.byBoth.map((item) => {
+                    const active =
+                      statFilter?.type === "both" && statFilter.key === item.key;
+                    const pairLabel = `${item.color} / ${item.size}`;
+                    return (
+                      <Chip
+                        key={item.key}
+                        size="small"
+                        clickable
+                        onClick={() =>
+                          handleToggleStatFilter("both", item.key, pairLabel)
+                        }
+                        color={active ? "success" : "default"}
+                        variant={active ? "filled" : "outlined"}
+                        label={`${pairLabel} · ${item.units}`}
+                        sx={{
+                          fontWeight: 700,
+                          fontSize: "0.75rem",
+                          borderColor: active ? undefined : theme.palette.divider,
+                        }}
+                      />
+                    );
+                  })}
+                </Stack>
+              </Box>
+            </Box>
+          </Collapse>
+        </Paper>
+      )}
 
       {/* Filter & Search Bar */}
       <Paper sx={{ p: 2.5, mb: 3, borderRadius: 3 }}>

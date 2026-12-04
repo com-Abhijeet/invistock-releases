@@ -4,6 +4,7 @@ import {
   useState,
   useEffect,
   useMemo,
+  useRef,
   type ReactNode,
   MouseEvent,
 } from "react";
@@ -73,11 +74,19 @@ export default function DashboardHeader({
   const open = Boolean(anchorEl);
   const id = open ? "filter-popover" : undefined;
 
+  const formatLocalDate = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+
   const applyFilter = (
     newType: DashboardFilterType,
     newYear?: number,
     newFrom?: string,
     newTo?: string,
+    skipBroadcast = false,
   ) => {
     if (!onFilterChange) return;
 
@@ -87,24 +96,30 @@ export default function DashboardHeader({
     let toDate = newTo !== undefined ? newTo : to;
 
     if (newType === "today") {
-      fromDate = toDate = now.toISOString().split("T")[0];
+      fromDate = toDate = formatLocalDate(now);
     } else if (newType === "month") {
       const start = new Date(now.getFullYear(), now.getMonth(), 1);
       const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      fromDate = start.toISOString().split("T")[0];
-      toDate = end.toISOString().split("T")[0];
+      fromDate = formatLocalDate(start);
+      toDate = formatLocalDate(end);
     } else if (newType === "year") {
       const start = new Date(selectedYear, 0, 1);
       const end = new Date(selectedYear, 11, 31);
-      fromDate = start.toISOString().split("T")[0];
-      toDate = end.toISOString().split("T")[0];
+      fromDate = formatLocalDate(start);
+      toDate = formatLocalDate(end);
     }
 
-    // Cache the active filter setup
-    sessionStorage.setItem(
-      "dashboardFilter_v2",
-      JSON.stringify({ filterType: newType, year: selectedYear, from: fromDate, to: toDate })
-    );
+    if (!skipBroadcast) {
+      // Persist in localStorage so all open tabs share and sync the filter
+      const payload = JSON.stringify({
+        filterType: newType,
+        year: selectedYear,
+        from: fromDate,
+        to: toDate,
+      });
+      localStorage.setItem("dashboardFilter_v2", payload);
+      sessionStorage.setItem("dashboardFilter_v2", payload);
+    }
 
     onFilterChange({ filter: newType, from: fromDate, to: toDate });
   };
@@ -125,31 +140,76 @@ export default function DashboardHeader({
 
   const handleClose = () => setAnchorEl(null);
 
-  // Load from cache on mount
+  // Load from shared localStorage cache on mount and listen for cross-tab changes
   useEffect(() => {
-    const cached = sessionStorage.getItem("dashboardFilter_v2");
-    if (cached) {
+    const syncFromStorage = (raw: string | null) => {
+      if (!raw) return;
       try {
-        const parsed = JSON.parse(cached);
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.filterType) return;
         setFilterType(parsed.filterType);
         if (parsed.year) setYear(parsed.year);
-        if (parsed.from) setFrom(parsed.from);
-        if (parsed.to) setTo(parsed.to);
-        
-        // Re-apply to let parent know and recalculate relative dates if needed
-        applyFilter(parsed.filterType, parsed.year, parsed.from, parsed.to);
+        if (parsed.from !== undefined) setFrom(parsed.from);
+        if (parsed.to !== undefined) setTo(parsed.to);
+
+        applyFilter(
+          parsed.filterType,
+          parsed.year,
+          parsed.from,
+          parsed.to,
+          true,
+        );
       } catch (e) {
         console.error("Failed to parse cached dashboard filter", e);
       }
+    };
+
+    const cached =
+      localStorage.getItem("dashboardFilter_v2") ||
+      sessionStorage.getItem("dashboardFilter_v2");
+    if (cached) {
+      syncFromStorage(cached);
     }
+
+    const handleStorageEvent = (e: StorageEvent) => {
+      if (e.key === "dashboardFilter_v2" && e.newValue) {
+        syncFromStorage(e.newValue);
+      }
+    };
+
+    const handleCustomSyncEvent = () => {
+      syncFromStorage(localStorage.getItem("dashboardFilter_v2"));
+    };
+
+    window.addEventListener("storage", handleStorageEvent);
+    window.addEventListener(
+      "kosh-dashboard-filter-sync",
+      handleCustomSyncEvent,
+    );
+
+    return () => {
+      window.removeEventListener("storage", handleStorageEvent);
+      window.removeEventListener(
+        "kosh-dashboard-filter-sync",
+        handleCustomSyncEvent,
+      );
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
+  const isFirstSearchRenderRef = useRef(true);
+
   useEffect(() => {
-    if (onSearch === undefined) return;
-    const handler = setTimeout(() => onSearch(searchQuery), 500);
+    if (isFirstSearchRenderRef.current) {
+      isFirstSearchRenderRef.current = false;
+      return;
+    }
+    if (!onSearchRef.current) return;
+    const handler = setTimeout(() => onSearchRef.current?.(searchQuery), 300);
     return () => clearTimeout(handler);
-  }, [searchQuery, onSearch]);
+  }, [searchQuery]);
 
   // --- Calendar Helpers ---
   const daysInMonth = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
@@ -262,7 +322,9 @@ export default function DashboardHeader({
                   fontWeight: filterType === item.id ? 700 : 500,
                   textTransform: "none",
                   color:
-                    filterType === item.id ? "secondary.main" : "text.secondary",
+                    filterType === item.id
+                      ? "secondary.main"
+                      : "text.secondary",
                   backgroundColor:
                     filterType === item.id ? "#fff" : "transparent",
                   boxShadow:
@@ -293,11 +355,7 @@ export default function DashboardHeader({
                   flexItem
                   sx={{ height: 20, my: "auto" }}
                 />
-                <Typography
-                  variant="caption"
-                  fontWeight={700}
-                  color="#111827"
-                >
+                <Typography variant="caption" fontWeight={700} color="#111827">
                   {from} {to ? `→ ${to}` : "(...)"}
                 </Typography>
               </Stack>
@@ -487,7 +545,7 @@ export default function DashboardHeader({
                 </Stack>
               </Box>
 
-              <Box sx={{ bgcolor: 'background.paper' }}>
+              <Box sx={{ bgcolor: "background.paper" }}>
                 <Stack
                   direction="row"
                   justifyContent="space-between"

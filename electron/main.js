@@ -6,7 +6,7 @@
 
 // 1. MODULE IMPORTS
 // ===============================================================
-const { app, BrowserWindow, ipcMain, net, protocol } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, net, protocol } = require("electron");
 app.setName("Kosh");
 
 const os = require("os");
@@ -50,6 +50,7 @@ const {
   sendWhatsAppPdf,
 } = require("./whatsappService");
 const { initializeUpdater } = require("./updater.js");
+const { TabManager } = require("./tabManager.js");
 // ✅ Import new Connection Handlers
 const {
   registerConnectionHandlers,
@@ -74,12 +75,13 @@ app.disableHardwareAcceleration();
 // ✅ Register custom URI scheme
 if (process.defaultApp) {
   if (process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient('kosh', process.execPath, [path.resolve(process.argv[1])]);
+    app.setAsDefaultProtocolClient("kosh", process.execPath, [
+      path.resolve(process.argv[1]),
+    ]);
   }
 } else {
-  app.setAsDefaultProtocolClient('kosh');
+  app.setAsDefaultProtocolClient("kosh");
 }
-
 
 app.commandLine.appendSwitch("ignore-certificate-errors");
 app.commandLine.appendSwitch("allow-insecure-localhost", "true");
@@ -88,6 +90,7 @@ const dbPath = config.paths.database;
 let lastKnownServerUrl = null;
 let lastKnownAppMode = config.isClientMode ? "client" : "server";
 let mainWindow = null;
+let tabManager = null;
 let licenseWin = null;
 let isQuitting = false;
 
@@ -151,23 +154,32 @@ function createWindow() {
     minHeight: 700,
     width: 1280,
     height: 800,
-    backgroundColor: "#ffffff",
+    backgroundColor: "#f5f3f0",
     show: false,
 
     // ✅ 1. DISABLE SYSTEM FRAME
     frame: false,
-    // (Optional) If you want native traffic lights on Mac but hidden:
-    // titleBarStyle: 'hidden',
 
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "tabbarPreload.js"),
       nodeIntegration: false,
       contextIsolation: true,
       devTools: config.isDev,
     },
   });
 
+  mainWindow.removeMenu();
+  Menu.setApplicationMenu(null);
   mainWindow.maximize();
+
+  // Initialize Multi-Tab WebContentsView Manager
+  tabManager = new TabManager({
+    mainWindow,
+    config,
+    getAppMode: () => (config.isClientMode ? "client" : "server"),
+    getLastKnownServerUrl: () => lastKnownServerUrl,
+    mainLogger,
+  });
 
   mainWindow.webContents.on(
     "did-fail-load",
@@ -182,13 +194,18 @@ function createWindow() {
 
   mainWindow.webContents.on("did-finish-load", () => {
     mainWindow.show();
-    mainLogger.info("Did finish load");
+    mainLogger.info("Did finish load TabBar shell");
     mainLogger.info("INTIALIZING WHATSAPP");
     initializeWhatsApp(mainWindow);
+
+    // Spawn the initial primary workspace tab
+    if (tabManager && tabManager.tabOrder.length === 0) {
+      tabManager.createTab("/", true);
+    }
+
     const appMode = config.isClientMode ? "client" : "server";
     mainWindow.webContents.send("set-app-mode", appMode);
 
-    // If we already found a server (manual or bonjour) before window loaded, send it now
     if (lastKnownServerUrl) {
       mainWindow.webContents.send("set-server-url", lastKnownServerUrl);
     }
@@ -201,13 +218,7 @@ function createWindow() {
     );
   });
 
-  if (config.isDev) {
-    mainWindow.loadURL("http://localhost:5173");
-    mainWindow.webContents.openDevTools();
-    // mainWindow.autoHideMenuBar();
-  } else {
-    mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
-  }
+  mainWindow.loadFile(path.join(__dirname, "tabbar.html"));
 
   mainWindow.once("ready-to-show", () => {
     initializeUpdater(mainWindow);
@@ -423,8 +434,6 @@ app.on("before-quit", async (event) => {
       mainLogger.error("[LOCAL AUTO-BACKUP] Error:", err.message || err);
     }
 
-
-
     // Finally Shutdown Backend
     try {
       shutdownBackend();
@@ -440,14 +449,68 @@ app.on("before-quit", async (event) => {
   }
 });
 
-ipcMain.on("app-minimize", () => mainWindow.minimize());
+ipcMain.on("app-minimize", () => mainWindow?.minimize());
 ipcMain.on("app-maximize", () => {
+  if (!mainWindow) return;
   if (mainWindow.isMaximized()) {
     mainWindow.unmaximize();
   } else {
-    mainWindow.maximize();
+    mainWindow.removeMenu();
+  Menu.setApplicationMenu(null);
+  mainWindow.maximize();
   }
 });
-ipcMain.on("app-close", () => mainWindow.close());
+ipcMain.on("app-request-close", () => {
+  if (tabManager && tabManager.getActiveWebContents()) {
+    tabManager.sendToActiveTab("app-request-close");
+  } else if (mainWindow) {
+    mainWindow.close();
+  }
+});
+ipcMain.on("app-close", () => {
+  if (tabManager) {
+    tabManager.destroyAll();
+  }
+  mainWindow?.close();
+});
+
+// Multi-Tab Workspace IPC Handlers
+ipcMain.handle("tabs:get-all", () => {
+  return tabManager
+    ? tabManager._serializeTabs()
+    : { tabs: [], activeTabId: null };
+});
+ipcMain.handle("tabs:create", (_event, initialRoute) => {
+  return tabManager?.createTab(initialRoute || "/dashboard", true);
+});
+ipcMain.handle("tabs:switch", (_event, tabId) => {
+  return tabManager?.switchTab(tabId);
+});
+ipcMain.handle("tabs:close", (_event, tabId) => {
+  return tabManager?.closeTab(tabId);
+});
+ipcMain.handle("tabs:duplicate", (_event, tabId) => {
+  return tabManager?.duplicateTab(tabId);
+});
+ipcMain.on("tabs:toggle-nav-menu", () => {
+  tabManager?.sendToActiveTab("toggle-nav-menu");
+});
+ipcMain.on("tabs:navigate-active", (_event, route) => {
+  if (route) {
+    tabManager?.sendToActiveTab("navigate-route", route);
+    tabManager?.focusActiveTab();
+  }
+});
+
+// In-Memory Auth Session IPC (persists across tabs during run, wipes on app restart)
+ipcMain.handle("auth:get-session", () => {
+  return tabManager ? tabManager.getAuthSession() : null;
+});
+ipcMain.handle("auth:set-session", (_event, sessionData) => {
+  return tabManager ? tabManager.setAuthSession(sessionData) : null;
+});
+ipcMain.on("auth:activity", () => {
+  tabManager?.notifyAuthActivity();
+});
 
 module.exports = {};

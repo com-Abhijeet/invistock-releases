@@ -7,6 +7,7 @@ import {
   Tooltip,
   CartesianGrid,
   Bar,
+  Legend,
 } from "recharts";
 import { Box, CircularProgress } from "@mui/material";
 import { useEffect, useState } from "react";
@@ -18,6 +19,7 @@ import type {
   DashboardFilter,
 } from "../../lib/types/inventoryDashboardTypes";
 import type { TrendPoint } from "../../lib/types/salesStatsTypes";
+import ExpandableChartCard from "../common/ExpandableChartCard";
 import theme from "../../../theme";
 
 interface SalesTrendChartProps {
@@ -26,7 +28,7 @@ interface SalesTrendChartProps {
 
 const generateCompleteData = (
   trend: TrendPoint[],
-  filter: DashboardFilterType
+  filter: DashboardFilterType,
 ): TrendPoint[] => {
   const filled: TrendPoint[] = [];
 
@@ -36,7 +38,9 @@ const generateCompleteData = (
       const monthKey = String(m + 1).padStart(2, "0");
       const entry = trend.find((t) => t.period.endsWith(`-${monthKey}`));
       filled.push({
-        period: format(new Date(2000, m), "MMM"), // Short month name for vertical bars
+        period: format(new Date(2000, m), "MMM"),
+        gross_total: entry?.gross_total ?? entry?.total ?? 0,
+        return_total: entry?.return_total ?? 0,
         total: entry ? entry.total : 0,
       });
     });
@@ -47,6 +51,8 @@ const generateCompleteData = (
       const entry = trend.find((t) => t.period.endsWith(`-${dayKey}`));
       filled.push({
         period: String(i),
+        gross_total: entry?.gross_total ?? entry?.total ?? 0,
+        return_total: entry?.return_total ?? 0,
         total: entry ? entry.total : 0,
       });
     }
@@ -64,6 +70,8 @@ const SalesTrendChart = ({ filters }: SalesTrendChartProps) => {
   const loadData = async () => {
     const apiParams: ApiFilterParams = {
       filter: filters.filter!,
+      from: filters.from,
+      to: filters.to,
       startDate: filters.from,
       endDate: filters.to,
       query: filters.query,
@@ -82,74 +90,98 @@ const SalesTrendChart = ({ filters }: SalesTrendChartProps) => {
       ? generateCompleteData(data, filters.filter || "month")
       : [];
 
+  const renderChart = (isExpanded = false) =>
+    loading ? (
+      <Box
+        display="flex"
+        justifyContent="center"
+        alignItems="center"
+        height="100%"
+      >
+        <CircularProgress size={28} />
+      </Box>
+    ) : (
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart
+          data={processedData}
+          margin={{ left: 0, right: 10, top: 10, bottom: 0 }}
+        >
+          <CartesianGrid strokeDasharray="3 3" vertical={false} />
+
+          <XAxis
+            dataKey="period"
+            tick={{
+              fontSize: isExpanded ? 13 : 11,
+              fill: theme.palette.text.secondary,
+            }}
+            axisLine={{ stroke: theme.palette.divider }}
+            tickLine={false}
+          />
+
+          <YAxis
+            tick={{
+              fontSize: isExpanded ? 13 : 11,
+              fill: theme.palette.text.secondary,
+            }}
+            axisLine={false}
+            tickLine={false}
+            tickFormatter={(val) =>
+              `₹${val >= 1000 ? `${(val / 1000).toFixed(0)}k` : val}`
+            }
+          />
+
+          <Tooltip
+            contentStyle={{
+              background: "#ffffff",
+              border: `1px solid ${theme.palette.divider}`,
+              borderRadius: "10px",
+              boxShadow: "0 4px 16px rgba(0,0,0,0.1)",
+              fontSize: "0.85rem",
+            }}
+            cursor={{ fill: "rgba(0,0,0,0.04)" }}
+            formatter={(value: number, name: string) => [
+              `₹ ${Number(value || 0).toLocaleString("en-IN")}`,
+              name,
+            ]}
+          />
+          <Legend wrapperStyle={{ fontSize: "0.8rem" }} />
+          {isExpanded && (
+            <Bar
+              dataKey="gross_total"
+              name="Gross Billed"
+              fill="#90caf9"
+              radius={[4, 4, 0, 0]}
+              maxBarSize={44}
+            />
+          )}
+          <Bar
+            dataKey="total"
+            name="Net Sales"
+            fill={theme.palette.primary.main}
+            radius={[4, 4, 0, 0]}
+            maxBarSize={44}
+          />
+          <Bar
+            dataKey="return_total"
+            name="Returns (CN)"
+            fill={theme.palette.error.light}
+            radius={[4, 4, 0, 0]}
+            maxBarSize={44}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    );
+
   return (
-    <Box sx={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <Box fontSize="0.95rem" fontWeight={600} mb={2}>
-        Sales Trend ({filters.filter === "month" ? "Daily" : "Monthly"})
-      </Box>
-
-      <Box sx={{ flexGrow: 1, minHeight: 0 }}>
-        {loading ? (
-          <Box
-            display="flex"
-            justifyContent="center"
-            alignItems="center"
-            height="100%"
-          >
-            <CircularProgress size={28} />
-          </Box>
-        ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            {/* ✅ Removed layout="vertical" for standard column chart */}
-            <BarChart
-              data={processedData}
-              margin={{ left: 0, right: 0, top: 10, bottom: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-
-              {/* ✅ XAxis now handles the Time Period */}
-              <XAxis
-                dataKey="period"
-                tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                axisLine={{ stroke: theme.palette.divider }}
-                tickLine={false}
-              />
-
-              {/* ✅ YAxis now handles the Revenue Amount */}
-              <YAxis
-                tick={{ fontSize: 12, fill: theme.palette.text.secondary }}
-                axisLine={false}
-                tickLine={false}
-                tickFormatter={(val) =>
-                  `₹${val >= 1000 ? `${val / 1000}k` : val}`
-                }
-              />
-
-              <Tooltip
-                contentStyle={{
-                  background: theme.palette.background.paper,
-                  border: `1px solid ${theme.palette.divider}`,
-                  borderRadius: "8px",
-                  boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
-                  fontSize: "0.85rem",
-                }}
-                cursor={{ fill: "rgba(0,0,0,0.04)" }}
-                formatter={(value: number) => [
-                  `₹ ${value.toLocaleString()}`,
-                  "Revenue",
-                ]}
-              />
-              <Bar
-                dataKey="total"
-                fill={theme.palette.primary.main}
-                radius={[4, 4, 0, 0]} // Rounded top corners
-                maxBarSize={50}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        )}
-      </Box>
-    </Box>
+    <ExpandableChartCard
+      title="Sales & Returns Trend"
+      subtitle="Click chart to expand with Gross Billed comparison"
+      badge={filters.filter === "month" ? "Daily" : "Monthly"}
+      height={280}
+      expandedChildren={renderChart(true)}
+    >
+      {renderChart(false)}
+    </ExpandableChartCard>
   );
 };
 

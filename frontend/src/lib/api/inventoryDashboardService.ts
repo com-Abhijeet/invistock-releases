@@ -6,6 +6,7 @@ import type {
   CategorySales,
   MovingProduct,
   InventoryDashboardResponse,
+  StockBySizeResponse,
 } from "../types/inventoryDashboardTypes";
 
 // Base API path
@@ -63,11 +64,24 @@ export async function getTotalStockSummary() {
   return res.data.data;
 }
 
-export async function getInventoryHealthMetrics() {
-  const res = await api.get(`${BASE}/health-metrics`);
+export async function getInventoryHealthMetrics(params?: Record<string, any>) {
+  const res = await api.get(`${BASE}/health-metrics`, { params });
 
   if (res.data.status !== "success") {
     throw new Error("Failed to fetch health metrics");
+  }
+
+  return res.data.data;
+}
+
+export async function getStockBySize(params?: Record<string, any>): Promise<StockBySizeResponse> {
+  const res = await api.get<InventoryDashboardResponse<StockBySizeResponse>>(
+    `${BASE}/stock-by-size`,
+    { params }
+  );
+
+  if (res.data.status !== "success") {
+    throw new Error("Failed to fetch size-wise stock summary");
   }
 
   return res.data.data;

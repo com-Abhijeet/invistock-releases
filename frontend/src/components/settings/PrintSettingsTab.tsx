@@ -33,7 +33,6 @@ import {
 } from "../../lib/api/labelPrintSettingsService";
 import type { LabelPrintSettings } from "../../lib/types/labelPrintSettingsTypes";
 
-
 const { ipcRenderer } = window.electron;
 
 interface Props {
@@ -58,7 +57,11 @@ const LABEL_TEMPLATES = [
   {
     group: "General / Retail",
     options: [
-      { id: "gar_retail_50x25", label: "50x25mm Retail MOP (Shop / Item / Price / Barcode / Art & Size)" },
+      {
+        id: "gar_retail_50x25",
+        label:
+          "50x25mm Retail MOP (Shop / Item / Price / Barcode / Art & Size)",
+      },
       { id: "gen_standard", label: "Standard Retail (Balanced)" },
       { id: "gen_minimal", label: "Modern Minimal (Clean)" },
       { id: "gen_qr", label: "QR Code Focused" },
@@ -69,7 +72,11 @@ const LABEL_TEMPLATES = [
   {
     group: "Garment / Apparel",
     options: [
-      { id: "gar_retail_50x25", label: "50x25mm Retail MOP (Shop / Item / Price / Barcode / Art & Size)" },
+      {
+        id: "gar_retail_50x25",
+        label:
+          "50x25mm Retail MOP (Shop / Item / Price / Barcode / Art & Size)",
+      },
       { id: "gar_size_circle", label: "Size Circle (Standard)" },
       { id: "gar_boutique", label: "Boutique Elegant" },
       { id: "gar_grid", label: "Grid Specs (Detailed)" },
@@ -193,7 +200,6 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
     });
   };
 
-
   useEffect(() => {
     async function fetchPrinters() {
       if (!ipcRenderer) return;
@@ -295,15 +301,30 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
       <Grid container spacing={3}>
         {/* --- INVOICE SETTINGS --- */}
         <Grid item xs={12} md={6}>
-          <Card elevation={2} sx={{ height: "100%", borderRadius: 3, overflow: 'hidden' }}>
-            <Box sx={{ p: 1.5, px: 2.5, bgcolor: 'primary.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Card
+            elevation={2}
+            sx={{ height: "100%", borderRadius: 3, overflow: "hidden" }}
+          >
+            <Box
+              sx={{
+                p: 1.5,
+                px: 2.5,
+                bgcolor: "primary.main",
+                color: "white",
+                display: "flex",
+                alignItems: "center",
+                gap: 1.5,
+              }}
+            >
               <Receipt size={20} color="white" />
-              <Typography variant="subtitle1" sx={{ fontWeight: 600, letterSpacing: 0.5 }}>
+              <Typography
+                variant="subtitle1"
+                sx={{ fontWeight: 600, letterSpacing: 0.5 }}
+              >
                 INVOICE CONFIGURATION
               </Typography>
             </Box>
             <CardContent sx={{ p: 3 }}>
-
               <Stack spacing={3}>
                 <Grid container spacing={2}>
                   <Grid item xs={12}>
@@ -379,7 +400,12 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                   fullWidth
                   color="primary"
                   onClick={() => setInvoiceModalOpen(true)}
-                  sx={{ mt: 1, borderRadius: 2, textTransform: "none", fontWeight: 700 }}
+                  sx={{
+                    mt: 1,
+                    borderRadius: 2,
+                    textTransform: "none",
+                    fontWeight: 700,
+                  }}
                 >
                   Configure Invoice Titles, Layout & Legal Terms
                 </Button>
@@ -390,15 +416,30 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
 
         {/* --- LABEL SETTINGS --- */}
         <Grid item xs={12} md={6}>
-          <Card elevation={2} sx={{ height: "100%", borderRadius: 3, overflow: 'hidden' }}>
-            <Box sx={{ p: 1.5, px: 2.5, bgcolor: 'primary.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Card
+            elevation={2}
+            sx={{ height: "100%", borderRadius: 3, overflow: "hidden" }}
+          >
+            <Box
+              sx={{
+                p: 1.5,
+                px: 2.5,
+                bgcolor: "primary.main",
+                color: "white",
+                display: "flex",
+                alignItems: "center",
+                gap: 1.5,
+              }}
+            >
               <Tag size={20} color="white" />
-              <Typography variant="subtitle1" sx={{ fontWeight: 600, letterSpacing: 0.5 }}>
+              <Typography
+                variant="subtitle1"
+                sx={{ fontWeight: 600, letterSpacing: 0.5 }}
+              >
                 BARCODE LABEL SETTINGS
               </Typography>
             </Box>
             <CardContent sx={{ p: 3 }}>
-
               <Stack spacing={3}>
                 <Grid container spacing={2}>
                   <Grid item xs={12}>
@@ -407,10 +448,17 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                         select
                         fullWidth
                         size="small"
-                        value={dbLabelSettings.label_printer_name || data.label_printer_name || ""}
+                        value={
+                          dbLabelSettings.label_printer_name ||
+                          data.label_printer_name ||
+                          ""
+                        }
                         onChange={(e) => {
                           onChange("label_printer_name", e.target.value);
-                          handleLabelSettingChange("label_printer_name", e.target.value);
+                          handleLabelSettingChange(
+                            "label_printer_name",
+                            e.target.value,
+                          );
                         }}
                       >
                         <MenuItem value="">System Default</MenuItem>
@@ -429,11 +477,18 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                         type="number"
                         fullWidth
                         size="small"
-                        value={dbLabelSettings.label_printer_width_mm || data.label_printer_width_mm || 50}
+                        value={
+                          dbLabelSettings.label_printer_width_mm ||
+                          data.label_printer_width_mm ||
+                          50
+                        }
                         onChange={(e) => {
                           const val = Number(e.target.value);
                           onChange("label_printer_width_mm", val);
-                          handleLabelSettingChange("label_printer_width_mm", val);
+                          handleLabelSettingChange(
+                            "label_printer_width_mm",
+                            val,
+                          );
                         }}
                         placeholder="e.g. 50"
                       />
@@ -448,7 +503,10 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                         size="small"
                         value={dbLabelSettings.label_printer_height_mm || 25}
                         onChange={(e) =>
-                          handleLabelSettingChange("label_printer_height_mm", Number(e.target.value))
+                          handleLabelSettingChange(
+                            "label_printer_height_mm",
+                            Number(e.target.value),
+                          )
                         }
                         placeholder="e.g. 25"
                       />
@@ -463,7 +521,10 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                         size="small"
                         value={dbLabelSettings.label_cols_per_row || 1}
                         onChange={(e) =>
-                          handleLabelSettingChange("label_cols_per_row", Number(e.target.value))
+                          handleLabelSettingChange(
+                            "label_cols_per_row",
+                            Number(e.target.value),
+                          )
                         }
                       >
                         <MenuItem value={1}>1-Up (Single Roll)</MenuItem>
@@ -482,7 +543,10 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                         size="small"
                         value={dbLabelSettings.label_gap_between_cols ?? 2}
                         onChange={(e) =>
-                          handleLabelSettingChange("label_gap_between_cols", Number(e.target.value))
+                          handleLabelSettingChange(
+                            "label_gap_between_cols",
+                            Number(e.target.value),
+                          )
                         }
                         placeholder="e.g. 2"
                       />
@@ -497,7 +561,10 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                         size="small"
                         value={dbLabelSettings.label_horizontal_offset ?? 0}
                         onChange={(e) =>
-                          handleLabelSettingChange("label_horizontal_offset", Number(e.target.value))
+                          handleLabelSettingChange(
+                            "label_horizontal_offset",
+                            Number(e.target.value),
+                          )
                         }
                         placeholder="e.g. 0"
                       />
@@ -512,7 +579,10 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                         size="small"
                         value={dbLabelSettings.label_vertical_offset ?? 0}
                         onChange={(e) =>
-                          handleLabelSettingChange("label_vertical_offset", Number(e.target.value))
+                          handleLabelSettingChange(
+                            "label_vertical_offset",
+                            Number(e.target.value),
+                          )
                         }
                         placeholder="e.g. 0"
                       />
@@ -526,10 +596,17 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                       select
                       fullWidth
                       size="small"
-                      value={dbLabelSettings.label_template_id || data.label_template_id || "gen_standard"}
+                      value={
+                        dbLabelSettings.label_template_id ||
+                        data.label_template_id ||
+                        "gen_standard"
+                      }
                       onChange={(e) => {
                         onChange("label_template_id", e.target.value);
-                        handleLabelSettingChange("label_template_id", e.target.value);
+                        handleLabelSettingChange(
+                          "label_template_id",
+                          e.target.value,
+                        );
                       }}
                       SelectProps={{ MenuProps: { sx: { maxHeight: 400 } } }}
                     >
@@ -558,7 +635,6 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
                     </Tooltip>
                   </Stack>
                 </FormField>
-
               </Stack>
             </CardContent>
           </Card>
@@ -568,15 +644,30 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
         {isSettingsLoaded && (
           <>
             <Grid item xs={12} md={6}>
-              <Card elevation={2} sx={{ height: "100%", borderRadius: 3, overflow: 'hidden' }}>
-                <Box sx={{ p: 1.5, px: 2.5, bgcolor: 'primary.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Card
+                elevation={2}
+                sx={{ height: "100%", borderRadius: 3, overflow: "hidden" }}
+              >
+                <Box
+                  sx={{
+                    p: 1.5,
+                    px: 2.5,
+                    bgcolor: "primary.main",
+                    color: "white",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1.5,
+                  }}
+                >
                   <Columns size={20} color="white" />
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600, letterSpacing: 0.5 }}>
+                  <Typography
+                    variant="subtitle1"
+                    sx={{ fontWeight: 600, letterSpacing: 0.5 }}
+                  >
                     INVOICE LAYOUT & COLUMNS
                   </Typography>
                 </Box>
                 <CardContent sx={{ p: 3 }}>
-
                   <Grid container spacing={2}>
                     <Grid item xs={12} sm={6}>
                       <FormControlLabel
@@ -689,15 +780,30 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
 
             {/* --- LEGAL & TERMS SETTINGS --- */}
             <Grid item xs={12} md={6}>
-              <Card elevation={2} sx={{ height: "100%", borderRadius: 3, overflow: 'hidden' }}>
-                <Box sx={{ p: 1.5, px: 2.5, bgcolor: 'primary.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Card
+                elevation={2}
+                sx={{ height: "100%", borderRadius: 3, overflow: "hidden" }}
+              >
+                <Box
+                  sx={{
+                    p: 1.5,
+                    px: 2.5,
+                    bgcolor: "primary.main",
+                    color: "white",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1.5,
+                  }}
+                >
                   <Scale size={20} color="white" />
-                  <Typography variant="subtitle1" sx={{ fontWeight: 600, letterSpacing: 0.5 }}>
+                  <Typography
+                    variant="subtitle1"
+                    sx={{ fontWeight: 600, letterSpacing: 0.5 }}
+                  >
                     LEGAL & TERMS
                   </Typography>
                 </Box>
                 <CardContent sx={{ p: 3 }}>
-
                   <Stack spacing={3}>
                     <FormField label="Jurisdiction">
                       <TextField
@@ -757,60 +863,72 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
 
         {/* --- PRINT BEHAVIOR --- */}
         <Grid item xs={12}>
-          <Card elevation={2} sx={{ borderRadius: 3, overflow: 'hidden' }}>
-            <Box sx={{ p: 1.5, px: 2.5, bgcolor: 'primary.main', color: 'white', display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Card elevation={2} sx={{ borderRadius: 3, overflow: "hidden" }}>
+            <Box
+              sx={{
+                p: 1.5,
+                px: 2.5,
+                bgcolor: "primary.main",
+                color: "white",
+                display: "flex",
+                alignItems: "center",
+                gap: 1.5,
+              }}
+            >
               <Printer size={20} color="white" />
-              <Typography variant="subtitle1" sx={{ fontWeight: 600, letterSpacing: 0.5 }}>
+              <Typography
+                variant="subtitle1"
+                sx={{ fontWeight: 600, letterSpacing: 0.5 }}
+              >
                 AUTOMATION & BEHAVIOR
               </Typography>
             </Box>
             <CardContent sx={{ p: 3 }}>
-
-            <Grid container spacing={2}>
-              <Grid item xs={12} md={6}>
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={Boolean(data.silent_printing)}
-                      onChange={(e) =>
-                        onChange("silent_printing", e.target.checked)
-                      }
-                    />
-                  }
-                  label={
-                    <Box>
-                      <Typography variant="body2" fontWeight={600}>
-                        Silent Printing (Skip Dialog)
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Directly print to default printer without popup
-                      </Typography>
-                    </Box>
-                  }
-                />
-              </Grid>
-              <Grid item xs={12} md={6}>
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={Boolean(data.print_after_save)}
-                      onChange={(e) =>
-                        onChange("print_after_save", e.target.checked)
-                      }
-                    />
-                  }
-                  label={
-                    <Box>
-                      <Typography variant="body2" fontWeight={600}>
-                        Auto-Print on Save
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Automatically print invoice after creating sale
-                      </Typography>
-                    </Box>
-                  }
-                />
-              </Grid>
+              <Grid container spacing={2}>
+                <Grid item xs={12} md={6}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={Boolean(data.silent_printing)}
+                        onChange={(e) =>
+                          onChange("silent_printing", e.target.checked)
+                        }
+                      />
+                    }
+                    label={
+                      <Box>
+                        <Typography variant="body2" fontWeight={600}>
+                          Silent Printing (Skip Dialog)
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Directly print to default printer without popup
+                        </Typography>
+                      </Box>
+                    }
+                  />
+                </Grid>
+                <Grid item xs={12} md={6}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={Boolean(data.print_after_save)}
+                        onChange={(e) =>
+                          onChange("print_after_save", e.target.checked)
+                        }
+                      />
+                    }
+                    label={
+                      <Box>
+                        <Typography variant="body2" fontWeight={600}>
+                          Auto-Print on Save
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Automatically print invoice after creating sale
+                        </Typography>
+                      </Box>
+                    }
+                  />
+                </Grid>
               </Grid>
             </CardContent>
           </Card>
@@ -855,7 +973,7 @@ export default function PrintSettingsTab({ data, onChange }: Props) {
         <DialogContent
           sx={{
             p: 0,
-            bgcolor: 'background.paper', // Darker background to see paper edges
+            bgcolor: "background.paper", // Darker background to see paper edges
             display: "flex",
             justifyContent: "center",
             alignItems: "center",

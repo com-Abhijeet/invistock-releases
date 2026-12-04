@@ -84,7 +84,9 @@ export const getTotalStockSummaryController = async (req, res) => {
 
 export const getInventoryHealthMetricsController = async (req, res) => {
   try {
-    const result = await dashboardService.fetchInventoryHealthMetricsService();
+    const result = await dashboardService.fetchInventoryHealthMetricsService(
+      req.query,
+    );
 
     return res.status(200).json({
       status: "success",
@@ -96,6 +98,24 @@ export const getInventoryHealthMetricsController = async (req, res) => {
     return res.status(500).json({
       status: "error",
       message: "Failed to fetch inventory health metrics",
+    });
+  }
+};
+
+export const getStockBySizeController = async (req, res) => {
+  try {
+    const result = await dashboardService.fetchStockBySizeService(req.query);
+
+    return res.status(200).json({
+      status: "success",
+      message: "Size-wise stock summary fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    console.error("getStockBySizeController -", error);
+    return res.status(500).json({
+      status: "error",
+      message: "Failed to fetch size-wise stock summary",
     });
   }
 };

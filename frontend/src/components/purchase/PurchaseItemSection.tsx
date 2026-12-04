@@ -799,7 +799,10 @@ const PurchaseItemSection = ({
                       </Button>
 
                       {Boolean(
-                        product?.is_variant_product || product?.preset_id,
+                        product?.is_variant_product ||
+                          product?.preset_id ||
+                          (item as any).preset_id ||
+                          (item.variants && item.variants.length > 0),
                       ) && (
                         <Button
                           size="small"
@@ -1342,10 +1345,16 @@ const PurchaseItemSection = ({
           preset={presets.find(
             (p) =>
               p.id ===
-              products.find((prod) => prod.id === items[matrixRowIndex]?.product_id)
-                ?.preset_id
+              ((items[matrixRowIndex] as any)?.preset_id ||
+                products.find((prod) => prod.id === items[matrixRowIndex]?.product_id)
+                  ?.preset_id)
           )}
-          productName={items[matrixRowIndex]?.product_name || "Product"}
+          productName={
+            items[matrixRowIndex]?.product_name ||
+            products.find((prod) => prod.id === items[matrixRowIndex]?.product_id)
+              ?.name ||
+            "Product"
+          }
           presets={presets}
           articleNo={
             items[matrixRowIndex]?.batch_number ||
@@ -1355,6 +1364,7 @@ const PurchaseItemSection = ({
           }
           initialVariants={items[matrixRowIndex]?.variants || []}
           defaultMrp={items[matrixRowIndex]?.mrp}
+          defaultMop={items[matrixRowIndex]?.mop}
           defaultPurchaseRate={items[matrixRowIndex]?.rate}
         />
       )}

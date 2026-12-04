@@ -48,7 +48,11 @@ export default function CustomersPage() {
   };
 
   useEffect(() => {
-    const h = setTimeout(() => fetchCustomers(), 500);
+    if (!searchTerm.trim()) {
+      fetchCustomers();
+      return;
+    }
+    const h = setTimeout(() => fetchCustomers(), 250);
     return () => clearTimeout(h);
   }, [page, rowsPerPage, searchTerm]);
 

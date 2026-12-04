@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>KOSH</title>
+    <style>
+      :root {
+        --bg-strip: #e6e3dd;
+        --bg-active-tab: #f5f3f0;
+        --bg-inactive-tab: rgba(26, 39, 68, 0.045);
+        --bg-hover-tab: rgba(26, 39, 68, 0.085);
+        --navy-primary: #1a2744;
+        --amber-accent: #f0a500;
+        --emerald-active: #047857;
+        --text-primary: #111827;
+        --text-secondary: #4b5563;
+        --text-muted: #6b7280;
+        --border-subtle: rgba(17, 24, 39, 0.11);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+        -webkit-user-select: none;
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, sans-serif;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 42px;
+        overflow: hidden;
+        background: var(--bg-strip);
+        color: var(--text-primary);
+      }
+
+      .tabbar-shell {
+        position: relative;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        width: 100%;
+        height: 42px;
+        padding-left: 8px;
+        background: var(--bg-strip);
+        border-bottom: 1px solid var(--border-subtle);
+        -webkit-app-region: drag;
+      }
+
+      /* KOSH Brand Logo (Full-height, no chip) */
+      .kosh-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 100%;
+        margin-right: 8px;
+        padding: 0 8px 0 4px;
+        border: none;
+        background: transparent;
+        color: var(--navy-primary);
+        font-size: 18px;
+        font-weight: 900;
+        letter-spacing: 0.6px;
+        line-height: 1;
+        cursor: pointer;
+        flex-shrink: 0;
+        -webkit-app-region: no-drag;
+        transition: opacity 0.14s ease, transform 0.14s ease;
+      }
+
+      .kosh-brand:hover {
+        opacity: 0.82;
+      }
+
+      .kosh-brand:active {
+        transform: scale(0.97);
+      }
+
+      .kosh-brand-logo {
+        width: 30px;
+        height: 30px;
+        object-fit: contain;
+        border-radius: 6px;
+        flex-shrink: 0;
+      }
+
+      /* Separate Menu Trigger Button */
+      .kosh-menu-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        margin-bottom: 6px;
+        margin-right: 8px;
+        border-radius: 7px;
+        border: 1px solid rgba(26, 39, 68, 0.14);
+        background: rgba(255, 255, 255, 0.86);
+        color: var(--navy-primary);
+        cursor: pointer;
+        flex-shrink: 0;
+        -webkit-app-region: no-drag;
+        transition: all 0.14s ease;
+      }
+
+      .kosh-menu-btn:hover {
+        background: #ffffff;
+        border-color: var(--navy-primary);
+        box-shadow: 0 1px 4px rgba(26, 39, 68, 0.1);
+      }
+
+      .kosh-menu-btn:active {
+        transform: scale(0.95);
+      }
+
+      /* Subtle beacon hint on Home / About screen */
+      .kosh-menu-btn.hint-glow {
+        border-color: rgba(240, 165, 0, 0.55);
+      }
+
+      .kosh-menu-btn.hint-glow::before {
+        content: "";
+        position: absolute;
+        top: -2px;
+        right: -2px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--amber-accent);
+        box-shadow: 0 0 0 1.5px var(--bg-strip);
+        z-index: 2;
+      }
+
+      .kosh-menu-btn.hint-glow::after {
+        content: "";
+        position: absolute;
+        top: -2px;
+        right: -2px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: rgba(240, 165, 0, 0.55);
+        z-index: 1;
+        animation: menuBeaconPing 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+      }
+
+      @keyframes menuBeaconPing {
+        0% {
+          transform: scale(1);
+          opacity: 0.75;
+        }
+        70%,
+        100% {
+          transform: scale(2.6);
+          opacity: 0;
+        }
+      }
+
+      /* Scrollable Tabs Strip */
+      .tabs-strip-wrapper {
+        display: flex;
+        align-items: flex-end;
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+
+      .tabs-strip {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        height: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding-top: 6px;
+        padding-right: 4px;
+        scrollbar-width: none;
+        -webkit-app-region: no-drag;
+      }
+
+      .tabs-strip::-webkit-scrollbar {
+        display: none;
+      }
+
+      /* Individual Tab */
+      .tab-item {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 33px;
+        min-width: 140px;
+        max-width: 240px;
+        padding: 0 9px 0 11px;
+        border-radius: 9px 9px 0 0;
+        background: var(--bg-inactive-tab);
+        border: 1px solid transparent;
+        border-bottom: none;
+        color: var(--text-secondary);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.14s ease;
+        flex-shrink: 0;
+      }
+
+      .tab-item:hover {
+        background: var(--bg-hover-tab);
+        color: var(--text-primary);
+      }
+
+      /* ACTIVE TAB UX - Seamlessly merges into the #f5f3f0 workspace below */
+      .tab-item.active {
+        height: 36px;
+        background: var(--bg-active-tab);
+        color: var(--navy-primary);
+        font-weight: 700;
+        border: 1px solid var(--border-subtle);
+        border-bottom: 1px solid var(--bg-active-tab);
+        margin-bottom: -1px;
+        box-shadow: 0 -2px 8px rgba(26, 39, 68, 0.06);
+        z-index: 3;
+      }
+
+      /* Top Navy + Amber Accent Bar on Active Tab */
+      .tab-item.active::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        border-radius: 9px 9px 0 0;
+        background: linear-gradient(
+          90deg,
+          var(--navy-primary) 0%,
+          var(--navy-primary) 70%,
+          var(--amber-accent) 100%
+        );
+      }
+
+      /* Active Status Dot */
+      .active-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: transparent;
+        flex-shrink: 0;
+        transition: all 0.15s ease;
+      }
+
+      .tab-item.active .active-dot {
+        background: var(--amber-accent);
+        box-shadow: 0 0 0 2.5px rgba(240, 165, 0, 0.22);
+      }
+
+      .tab-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-muted);
+        flex-shrink: 0;
+      }
+
+      .tab-item.active .tab-icon {
+        color: var(--navy-primary);
+      }
+
+      .tab-title {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        letter-spacing: -0.01em;
+      }
+
+      .tab-shortcut {
+        font-size: 10px;
+        font-weight: 600;
+        padding: 1px 4.5px;
+        border-radius: 4px;
+        background: rgba(26, 39, 68, 0.06);
+        color: var(--text-muted);
+        flex-shrink: 0;
+      }
+
+      .tab-item.active .tab-shortcut {
+        background: rgba(26, 39, 68, 0.09);
+        color: var(--navy-primary);
+      }
+
+      .tab-close {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: all 0.12s ease;
+      }
+
+      .tab-close:hover {
+        background: rgba(211, 47, 47, 0.12);
+        color: #d32f2f;
+      }
+
+      /* Quick Action Buttons (+ New Tab & Quick Presets matching SidebarLayout pills) */
+      .quick-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-bottom: 5px;
+        margin-left: 6px;
+        -webkit-app-region: no-drag;
+        flex-shrink: 0;
+      }
+
+      .btn-new-tab {
+        width: 27px;
+        height: 27px;
+        border-radius: 7px;
+        border: 1px solid var(--border-subtle);
+        background: rgba(255, 255, 255, 0.65);
+        color: var(--navy-primary);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: all 0.14s ease;
+      }
+
+      .btn-new-tab:hover {
+        background: var(--navy-primary);
+        border-color: var(--navy-primary);
+        color: #ffffff;
+      }
+
+      .quick-preset-btn {
+        height: 26px;
+        padding: 0 9px;
+        border-radius: 7px;
+        border: 1px solid var(--border-subtle);
+        background: rgba(255, 255, 255, 0.55);
+        color: var(--text-secondary);
+        font-size: 11.5px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        transition: all 0.14s ease;
+      }
+
+      .quick-preset-btn:hover {
+        background: #ffffff;
+        border-color: rgba(26, 39, 68, 0.25);
+        color: var(--navy-primary);
+        box-shadow: 0 1px 4px rgba(26, 39, 68, 0.06);
+      }
+
+      /* Right Window Controls */
+      .window-controls {
+        display: flex;
+        align-items: center;
+        height: 100%;
+        margin-left: 12px;
+        -webkit-app-region: no-drag;
+        flex-shrink: 0;
+      }
+
+      .win-btn {
+        width: 44px;
+        height: 42px;
+        border: none;
+        background: transparent;
+        color: var(--text-secondary);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background 0.14s ease, color 0.14s ease;
+      }
+
+      .win-btn:hover {
+        background: rgba(26, 39, 68, 0.08);
+        color: var(--text-primary);
+      }
+
+      .win-btn.close:hover {
+        background: #d32f2f;
+        color: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="tabbar-shell">
+      <button
+        class="kosh-brand"
+        id="btnKoshHome"
+        title="Gateway of KOSH"
+      >
+        <img src="../assets/icon.png" alt="KOSH" class="kosh-brand-logo" />
+        <span>KOSH</span>
+      </button>
+
+      <button
+        class="kosh-menu-btn"
+        id="btnKoshMenu"
+        title="Open Navigation Menu (Ctrl+B)"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="6" x2="20" y2="6"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="18" x2="20" y2="18"></line>
+        </svg>
+      </button>
+
+      <div class="tabs-strip-wrapper">
+        <div class="tabs-strip" id="tabsStrip"></div>
+
+        <div class="quick-actions">
+          <button
+            class="btn-new-tab"
+            id="btnNewTab"
+            title="New Tab (Ctrl+T)"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+          <button
+            class="quick-preset-btn"
+            data-route="/billing"
+            title="Open Sales POS in New Tab"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="9" cy="21" r="1"></circle>
+              <circle cx="20" cy="21" r="1"></circle>
+              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+            </svg>
+            <span>+ POS</span>
+          </button>
+          <button
+            class="quick-preset-btn"
+            data-route="/purchase"
+            title="Open Purchase Voucher in New Tab"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+              <line x1="12" y1="22.08" x2="12" y2="12"></line>
+            </svg>
+            <span>+ Purchase</span>
+          </button>
+          <button
+            class="quick-preset-btn"
+            data-route="/dashboard"
+            title="Open Executive Dashboard in New Tab"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="9" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="5" rx="1"></rect>
+              <rect x="14" y="12" width="7" height="9" rx="1"></rect>
+              <rect x="3" y="16" width="7" height="5" rx="1"></rect>
+            </svg>
+            <span>+ Dashboard</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="window-controls">
+        <button class="win-btn" id="btnMinimize" title="Minimize">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+        <button class="win-btn" id="btnMaximize" title="Maximize / Restore">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+          </svg>
+        </button>
+        <button class="win-btn close" id="btnClose" title="Close KOSH">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <script>
+      const ICONS = {
+        pos: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>`,
+        purchase: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`,
+        dashboard: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>`,
+        analytics: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`,
+        inventory: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>`,
+        products: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`,
+        customers: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+        suppliers: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>`,
+        accounting: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`,
+        settings: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+        gateway: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>`,
+        file: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+      };
+
+      const tabsStrip = document.getElementById("tabsStrip");
+      const btnKoshHome = document.getElementById("btnKoshHome");
+      const btnKoshMenu = document.getElementById("btnKoshMenu");
+      const btnNewTab = document.getElementById("btnNewTab");
+      const btnMinimize = document.getElementById("btnMinimize");
+      const btnMaximize = document.getElementById("btnMaximize");
+      const btnClose = document.getElementById("btnClose");
+
+      function renderTabs(payload) {
+        if (!payload || !Array.isArray(payload.tabs)) return;
+        const { tabs, activeTabId } = payload;
+
+        const activeTab = tabs.find((t) => t.id === activeTabId);
+        const isAboutHome =
+          activeTab && (activeTab.route === "/" || activeTab.route === "/about");
+        btnKoshMenu.classList.toggle("hint-glow", Boolean(isAboutHome));
+
+        tabsStrip.innerHTML = "";
+
+        tabs.forEach((tab, idx) => {
+          const isActive = tab.id === activeTabId;
+          const el = document.createElement("div");
+          el.className = "tab-item" + (isActive ? " active" : "");
+          el.title = `${tab.title}${
+            isActive ? " (Active Tab)" : ""
+          } — Ctrl+${idx + 1}\nMiddle-click to close • Double-click to duplicate`;
+
+          const dot = document.createElement("span");
+          dot.className = "active-dot";
+          el.appendChild(dot);
+
+          const icon = document.createElement("span");
+          icon.className = "tab-icon";
+          icon.innerHTML = ICONS[tab.icon] || ICONS.file;
+          el.appendChild(icon);
+
+          const title = document.createElement("span");
+          title.className = "tab-title";
+          title.textContent = tab.title || "KOSH Workspace";
+          el.appendChild(title);
+
+          if (idx < 9) {
+            const badge = document.createElement("span");
+            badge.className = "tab-shortcut";
+            badge.textContent = `^${idx + 1}`;
+            el.appendChild(badge);
+          }
+
+          if (tabs.length > 1) {
+            const closeBtn = document.createElement("button");
+            closeBtn.className = "tab-close";
+            closeBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+            closeBtn.title = "Close Tab (Ctrl+W)";
+            closeBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              window.tabbarAPI.closeTab(tab.id);
+            });
+            el.appendChild(closeBtn);
+          }
+
+          el.addEventListener("click", () => {
+            if (!isActive) {
+              window.tabbarAPI.switchTab(tab.id);
+            }
+          });
+
+          // Middle-click closes tab
+          el.addEventListener("auxclick", (e) => {
+            if (e.button === 1 && tabs.length > 1) {
+              e.preventDefault();
+              window.tabbarAPI.closeTab(tab.id);
+            }
+          });
+
+          // Double-click duplicates tab
+          el.addEventListener("dblclick", (e) => {
+            e.stopPropagation();
+            window.tabbarAPI.duplicateTab(tab.id);
+          });
+
+          tabsStrip.appendChild(el);
+
+          if (isActive) {
+            el.scrollIntoView({
+              behavior: "smooth",
+              block: "nearest",
+              inline: "nearest",
+            });
+          }
+        });
+      }
+
+      btnKoshHome.addEventListener("click", () => {
+        window.tabbarAPI.navigateActiveTab("/about");
+      });
+
+      btnKoshMenu.addEventListener("click", () => {
+        window.tabbarAPI.toggleNavMenu();
+      });
+
+      btnNewTab.addEventListener("click", () => {
+        window.tabbarAPI.createTab("/dashboard");
+      });
+
+      document.querySelectorAll(".quick-preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const route = btn.getAttribute("data-route") || "/dashboard";
+          window.tabbarAPI.createTab(route);
+        });
+      });
+
+      btnMinimize.addEventListener("click", () =>
+        window.tabbarAPI.minimizeApp(),
+      );
+      btnMaximize.addEventListener("click", () =>
+        window.tabbarAPI.maximizeApp(),
+      );
+      btnClose.addEventListener("click", () =>
+        window.tabbarAPI.requestCloseApp(),
+      );
+
+      window.tabbarAPI.onTabsUpdated(renderTabs);
+      window.tabbarAPI.getTabs().then(renderTabs);
+    </script>
+  </body>
+</html>

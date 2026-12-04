@@ -251,6 +251,7 @@ export default function PurchaseBatchModal({
   const rateInputRef = useRef<HTMLInputElement>(null);
   const newProductBtnRef = useRef<HTMLButtonElement>(null);
   const matrixBtnRef = useRef<HTMLButtonElement>(null);
+  const matrixBtnArmedRef = useRef<boolean>(false);
   const submitBtnRef = useRef<HTMLButtonElement>(null);
 
   const applyProductSelection = (
@@ -553,6 +554,7 @@ export default function PurchaseBatchModal({
 
   // --- SUBMIT ---
   const handleSubmit = async () => {
+    if (matrixModalOpen) return;
     if (selectedProducts.length === 0) {
       toast.error("Please select a product first");
       return;
@@ -631,6 +633,9 @@ export default function PurchaseBatchModal({
         newItems.push({
           sr_no: 0,
           product_id: prod.id!,
+          product_name: prod.name || (prod as any).product_name || "",
+          preset_id: prod.preset_id || resolvedPreset?.id,
+          is_variant_product: prod.is_variant_product,
           quantity: qty,
           rate: currentRate,
           gst_rate: gstRate,
@@ -648,7 +653,7 @@ export default function PurchaseBatchModal({
           mfw_price: formData.mfw_price,
           barcode: itemBarcode,
           serial_numbers: serialNumbers,
-          variants: matrixVariants,
+          variants: [...matrixVariants],
         } as ExtendedPurchaseItem);
       }
 
@@ -717,6 +722,8 @@ export default function PurchaseBatchModal({
     >
       <KeyboardNavForm
         onSave={handleSubmit}
+        disableCtrlS={matrixModalOpen}
+        disableEnterAsTab={matrixModalOpen}
         component="div"
         sx={{
           display: "flex",
@@ -780,18 +787,24 @@ export default function PurchaseBatchModal({
                         productsList.find((p) => p.id === val) ||
                         products.find((p) => p.id === val) ||
                         null;
+                      const isSameProduct =
+                        prod &&
+                        selectedProducts[0] &&
+                        Number(prod.id) === Number(selectedProducts[0].id);
                       setSelectedProducts(prod ? [prod] : []);
-                      setMatrixVariants([]);
-                      if (prod) {
-                        applyProductSelection(prod, supplierId);
-                      } else {
-                        setFormData((prev) => ({
-                          ...prev,
-                          rate: "",
-                          margin: "",
-                          mop: "",
-                          mfw_price: "",
-                        }));
+                      if (!isSameProduct) {
+                        setMatrixVariants([]);
+                        if (prod) {
+                          applyProductSelection(prod, supplierId);
+                        } else {
+                          setFormData((prev) => ({
+                            ...prev,
+                            rate: "",
+                            margin: "",
+                            mop: "",
+                            mfw_price: "",
+                          }));
+                        }
                       }
                     }}
                     onNext={() => {
@@ -954,17 +967,55 @@ export default function PurchaseBatchModal({
                     size="medium"
                     fullWidth={activeMatrixVariants.length === 0}
                     startIcon={<GridIcon size={16} />}
-                    onClick={() => setMatrixModalOpen(true)}
+                    onFocus={() => {
+                      // Disarm on initial focus so a carried-over Enter key from the previous field cannot trigger the modal
+                      matrixBtnArmedRef.current = false;
+                      setTimeout(() => {
+                        matrixBtnArmedRef.current = true;
+                      }, 120);
+                    }}
+                    onBlur={() => {
+                      matrixBtnArmedRef.current = false;
+                    }}
+                    onKeyUp={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        matrixBtnArmedRef.current = true;
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (
+                          !e.repeat &&
+                          matrixBtnArmedRef.current &&
+                          document.activeElement === matrixBtnRef.current
+                        ) {
+                          setMatrixModalOpen(true);
+                        }
+                      }
+                    }}
+                    onClick={(e) => {
+                      // Only allow real mouse/pointer clicks (detail > 0) here; keyboard Enter/Space is handled strictly in onKeyDown above
+                      if (e.detail > 0) {
+                        setMatrixModalOpen(true);
+                      }
+                    }}
                     sx={{
                       height: 38,
                       whiteSpace: "nowrap",
                       fontWeight: 700,
                       textTransform: "none",
+                      "&:focus-visible": {
+                        outline: "2px solid",
+                        outlineColor: "primary.main",
+                        outlineOffset: 2,
+                      },
                     }}
                   >
                     {activeMatrixVariants.length > 0
                       ? `Edit Size / Variant Matrix (${formData.quantity} Pcs • ${activeMatrixVariants.length} Variants)`
-                      : "⚡ Enter Size / Variant Matrix (Press Enter / Alt+M)"}
+                      : "⚡ Enter Size / Variant Matrix (Focus & Press Enter / Alt+M)"}
                   </Button>
 
                   {activeMatrixVariants.length > 0 && (

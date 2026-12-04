@@ -171,7 +171,8 @@ export default function InvoiceSettingsModal({
     DEFAULT_LOCAL_PRINT_SETTINGS,
   );
   const [availablePrinters, setAvailablePrinters] = useState<any[]>([]);
-  const [internalShopData, setInternalShopData] = useState<ShopSetupForm | null>(null);
+  const [internalShopData, setInternalShopData] =
+    useState<ShopSetupForm | null>(null);
 
   // Preview state
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -283,7 +284,8 @@ export default function InvoiceSettingsModal({
     setPreviewOpen(true);
     setLoadingPreview(true);
     try {
-      const templateId = effectiveShopData?.invoice_template_id || "a4_standard";
+      const templateId =
+        effectiveShopData?.invoice_template_id || "a4_standard";
       const result = await ipcRenderer.invoke(
         "generate-template-preview",
         templateId,
@@ -334,7 +336,9 @@ export default function InvoiceSettingsModal({
           </IconButton>
         </DialogTitle>
 
-        <Box sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "#f8fafc" }}>
+        <Box
+          sx={{ borderBottom: 1, borderColor: "divider", bgcolor: "#f8fafc" }}
+        >
           <Tabs
             value={activeTab}
             onChange={(_, val) => setActiveTab(val)}
@@ -394,9 +398,15 @@ export default function InvoiceSettingsModal({
                         select
                         fullWidth
                         size="small"
-                        value={effectiveShopData?.invoice_template_id || "a4_standard"}
+                        value={
+                          effectiveShopData?.invoice_template_id ||
+                          "a4_standard"
+                        }
                         onChange={(e) =>
-                          handleShopChange("invoice_template_id", e.target.value)
+                          handleShopChange(
+                            "invoice_template_id",
+                            e.target.value,
+                          )
                         }
                       >
                         {INVOICE_TEMPLATES.map((t) => (
@@ -575,7 +585,8 @@ export default function InvoiceSettingsModal({
           {activeTab === 1 && (
             <Stack spacing={3}>
               <Typography variant="subtitle2" color="text.secondary">
-                Configure what customer information is displayed on the bill and its section heading.
+                Configure what customer information is displayed on the bill and
+                its section heading.
               </Typography>
 
               <FormField label="Customer Section Header Text">
@@ -611,7 +622,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Customer Name</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Customer Name
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -629,7 +644,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Phone Number</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Phone Number
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -647,7 +666,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Full Address & City</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Full Address & City
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -665,7 +688,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Customer GSTIN / PAN</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Customer GSTIN / PAN
+                      </Typography>
+                    }
                   />
                 </Grid>
               </Grid>
@@ -676,7 +703,8 @@ export default function InvoiceSettingsModal({
           {activeTab === 2 && (
             <Stack spacing={3}>
               <Typography variant="subtitle2" color="text.secondary">
-                Control shop header branding and payment details visible on printed bills.
+                Control shop header branding and payment details visible on
+                printed bills.
               </Typography>
 
               <Grid container spacing={2}>
@@ -694,7 +722,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Shop Logo</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Shop Logo
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -712,7 +744,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Shop Address & Contact</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Shop Address & Contact
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -730,7 +766,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Shop GSTIN</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Shop GSTIN
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -748,7 +788,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show UPI QR & Bank Details in Footer</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show UPI QR & Bank Details in Footer
+                      </Typography>
+                    }
                   />
                 </Grid>
               </Grid>
@@ -759,7 +803,8 @@ export default function InvoiceSettingsModal({
           {activeTab === 3 && (
             <Stack spacing={3}>
               <Typography variant="subtitle2" color="text.secondary">
-                Control table column toggles and summary tax breakdown visibility.
+                Control table column toggles and summary tax breakdown
+                visibility.
               </Typography>
 
               <Grid container spacing={2}>
@@ -777,7 +822,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show HSN/SAC Code Column</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show HSN/SAC Code Column
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -795,7 +844,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show GST Rate (%) Column</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show GST Rate (%) Column
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -813,7 +866,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show GST Amount Column</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show GST Amount Column
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -831,7 +888,11 @@ export default function InvoiceSettingsModal({
                         }
                       />
                     }
-                    label={<Typography variant="body2" fontWeight={600}>Show Discount Column</Typography>}
+                    label={
+                      <Typography variant="body2" fontWeight={600}>
+                        Show Discount Column
+                      </Typography>
+                    }
                   />
                 </Grid>
 
@@ -851,7 +912,11 @@ export default function InvoiceSettingsModal({
                       />
                     }
                     label={
-                      <Typography variant="body2" fontWeight={700} color="primary">
+                      <Typography
+                        variant="body2"
+                        fontWeight={700}
+                        color="primary"
+                      >
                         Show GST Tax Breakdown Table at Bottom
                       </Typography>
                     }
@@ -870,11 +935,7 @@ export default function InvoiceSettingsModal({
                   size="small"
                   value={settings.legal.jurisdiction}
                   onChange={(e) =>
-                    updateSettingGroup(
-                      "legal",
-                      "jurisdiction",
-                      e.target.value,
-                    )
+                    updateSettingGroup("legal", "jurisdiction", e.target.value)
                   }
                   placeholder="Subject to Jalna Jurisdiction only"
                 />
@@ -888,11 +949,7 @@ export default function InvoiceSettingsModal({
                   rows={2}
                   value={settings.legal.disclaimer}
                   onChange={(e) =>
-                    updateSettingGroup(
-                      "legal",
-                      "disclaimer",
-                      e.target.value,
-                    )
+                    updateSettingGroup("legal", "disclaimer", e.target.value)
                   }
                 />
               </FormField>
@@ -966,9 +1023,15 @@ export default function InvoiceSettingsModal({
                         select
                         fullWidth
                         size="small"
-                        value={effectiveShopData?.invoice_template_id || "a4_standard"}
+                        value={
+                          effectiveShopData?.invoice_template_id ||
+                          "a4_standard"
+                        }
                         onChange={(e) =>
-                          handleShopChange("invoice_template_id", e.target.value)
+                          handleShopChange(
+                            "invoice_template_id",
+                            e.target.value,
+                          )
                         }
                       >
                         {INVOICE_TEMPLATES.map((t) => (
@@ -993,7 +1056,9 @@ export default function InvoiceSettingsModal({
           )}
         </DialogContent>
 
-        <DialogActions sx={{ p: 2.5, px: 3, borderTop: 1, borderColor: "divider" }}>
+        <DialogActions
+          sx={{ p: 2.5, px: 3, borderTop: 1, borderColor: "divider" }}
+        >
           <Button onClick={onClose} color="inherit" sx={{ fontWeight: 600 }}>
             Cancel
           </Button>
@@ -1017,7 +1082,13 @@ export default function InvoiceSettingsModal({
         fullWidth
         PaperProps={{ sx: { borderRadius: 3, height: "80vh" } }}
       >
-        <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <DialogTitle
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
           <Typography variant="subtitle1" fontWeight={700}>
             Invoice Template Preview
           </Typography>
@@ -1025,7 +1096,14 @@ export default function InvoiceSettingsModal({
             <X />
           </IconButton>
         </DialogTitle>
-        <DialogContent sx={{ p: 0, display: "flex", justifyContent: "center", alignItems: "center" }}>
+        <DialogContent
+          sx={{
+            p: 0,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+        >
           {loadingPreview ? (
             <CircularProgress />
           ) : previewHtml ? (

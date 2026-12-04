@@ -48,7 +48,6 @@ const PurchaseDashboard = () => {
   const [trend, setTrend] = useState<MonthlyStat[] | null>(null);
   const [kpi, setKpi] = useState<PurchaseKPI | null>(null);
 
-  // ✅ ADDED: Stability wrapper
   const handleFilterChange = useCallback((newFilters: DashboardFilter) => {
     setActiveFilters((prev) => {
       if (
@@ -63,10 +62,17 @@ const PurchaseDashboard = () => {
   }, []);
 
   const fetchAll = useCallback(async () => {
+    const queryParams = {
+      filter: activeFilters.filter,
+      from: activeFilters.from,
+      to: activeFilters.to,
+      start_date: activeFilters.from,
+      end_date: activeFilters.to,
+    };
     const [summaryData, trendData, kpiData] = await Promise.all([
-      fetchPurchaseSummary(activeFilters),
-      fetchPurchaseTrend(activeFilters),
-      fetchPurchaseStats(),
+      fetchPurchaseSummary(queryParams),
+      fetchPurchaseTrend(queryParams),
+      fetchPurchaseStats(queryParams),
     ]);
     setSummary(summaryData);
     setTrend(trendData);
@@ -79,94 +85,37 @@ const PurchaseDashboard = () => {
 
   return (
     <Box
-      p={2}
-      pt={3}
+      p={2.5}
       sx={{
         backgroundColor: theme.palette.background.default,
-        height: "calc(100vh - 64px)",
-        minHeight: "80vh",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
+        minHeight: "100vh",
       }}
     >
       <DashboardHeader
         title="Purchase Analytics"
         showSearch={false}
         showDateFilters={true}
-        onFilterChange={handleFilterChange} // ✅ Use the wrapper
+        onFilterChange={handleFilterChange}
         onRefresh={fetchAll}
         initialFilter="year"
       />
 
-      <Box
-        sx={{
-          flexGrow: 1,
-          display: "flex",
-          flexDirection: "column",
-          overflowY: "auto",
-          pb: 2,
-        }}
-      >
-        <PurchaseStatistics summary={summary} kpi={kpi} />
+      <PurchaseStatistics summary={summary} kpi={kpi} />
 
-        <Box
-          sx={{
-            flexGrow: 1,
-            display: "flex",
-            flexDirection: "column",
-            minHeight: 0,
-          }}
-        >
-          <Grid container spacing={2} sx={{ flexGrow: 1, height: "100%" }}>
-            <Grid
-              item
-              xs={12}
-              lg={8}
-              sx={{ display: "flex", flexDirection: "column", height: "100%" }}
-            >
-              <Box
-                sx={{
-                  backgroundColor: theme.palette.background.paper,
-                  borderRadius: "12px",
-                  p: 3,
-                  boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
-                  flexGrow: 1,
-                  display: "flex",
-                  flexDirection: "column",
-                  minHeight: "300px",
-                }}
-              >
-                <PurchaseTrendChart trend={trend} filters={activeFilters} />
-              </Box>
-            </Grid>
+      <Grid container spacing={2.5}>
+        <Grid item xs={12} lg={8}>
+          <PurchaseTrendChart trend={trend} filters={activeFilters} />
+        </Grid>
 
-            <Grid
-              item
-              xs={12}
-              lg={4}
-              sx={{ display: "flex", flexDirection: "column", height: "100%" }}
-            >
-              <Box
-                sx={{
-                  backgroundColor: theme.palette.background.paper,
-                  borderRadius: "12px",
-                  p: 3,
-                  boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
-                  flexGrow: 1,
-                  display: "flex",
-                  flexDirection: "column",
-                  minHeight: "300px",
-                }}
-              >
-                <PurchaseCategoryPieChart />
-              </Box>
-            </Grid>
-          </Grid>
-          
-          <PurchaseTopPerformersGrid filters={activeFilters} key={`top-supp-${activeFilters.filter}-${activeFilters.from}`} />
-        </Box>
-      </Box>
+        <Grid item xs={12} lg={4}>
+          <PurchaseCategoryPieChart filters={activeFilters} />
+        </Grid>
+      </Grid>
+
+      <PurchaseTopPerformersGrid
+        filters={activeFilters}
+        key={`top-supp-${activeFilters.filter}-${activeFilters.from}-${activeFilters.to}`}
+      />
     </Box>
   );
 };

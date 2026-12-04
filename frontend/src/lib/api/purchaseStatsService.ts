@@ -80,9 +80,16 @@ export async function fetchPurchaseTrend(params?: {
   }
 }
 
-export async function fetchPurchaseStats(): Promise<PurchaseKPI | null> {
+export async function fetchPurchaseStats(params?: {
+  filter?: string;
+  year?: string;
+  from?: string;
+  to?: string;
+  start_date?: string;
+  end_date?: string;
+}): Promise<PurchaseKPI | null> {
   try {
-    const res = await api.get(`${BASE_URL}/stats`);
+    const res = await api.get(`${BASE_URL}/stats`, { params });
     return res.data.data;
   } catch (err) {
     console.error("Error fetching KPI stats:", err);

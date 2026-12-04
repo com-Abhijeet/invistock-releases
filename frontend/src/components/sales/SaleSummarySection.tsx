@@ -46,6 +46,10 @@ import InvoiceSettingsModal from "../settings/InvoiceSettingsModal";
 import toast from "react-hot-toast";
 import { getShopData } from "../../lib/api/shopService";
 import { getBusinessProfile } from "../../lib/api/businessService";
+import {
+  getSalesBillingSettings,
+  updateSalesBillingSettings,
+} from "../../lib/api/salesBillingSettingsService";
 import SalesPosConfigModal, { PosConfigSettings } from "./SalesPosConfigModal";
 import PostSaleTransactionModal from "./PostSaleTransactionModal";
 import ConfirmModal from "../ConfirmModal";
@@ -55,6 +59,8 @@ interface Props {
   onSaleChange: (updated: SalePayload) => void;
   setSuccess: (value: boolean) => void;
   customer?: CustomerType;
+  walkInCustomer?: any;
+  useDefaultWalkIn?: boolean;
   mode: "new" | "view" | "edit";
   resetForm: () => void;
   salesOrderId?: number | null;
@@ -65,6 +71,8 @@ const SaleSummarySection = ({
   onSaleChange,
   setSuccess,
   customer,
+  walkInCustomer,
+  useDefaultWalkIn = true,
   mode,
   resetForm,
   salesOrderId,
@@ -108,6 +116,16 @@ const SaleSummarySection = ({
     if (typeof window !== "undefined") {
       localStorage.setItem("kosh_pos_config", JSON.stringify(newSettings));
     }
+    updateSalesBillingSettings({
+      auto_print_after_save: newSettings.doPrint,
+      send_whatsapp_invoice: newSettings.doWhatsApp,
+      payment_marking_timing:
+        newSettings.paymentTiming === "post_save" ? "post_save" : "pre_save",
+      enable_split_payments: newSettings.doSplit,
+    }).catch((err) => {
+      console.error("Failed to save POS billing settings:", err);
+      toast.error("Failed to persist POS settings to database");
+    });
   };
 
   const [doPrint, setDoPrint] = useState(configSettings.doPrint);
@@ -237,17 +255,58 @@ const SaleSummarySection = ({
   }, [mode, isSubmitting, sale]);
 
   useEffect(() => {
+    let active = true;
     getShopData()
       .then((data) => {
-        setShop(data);
-        if (data?.print_after_save) setDoPrint(true);
+        if (active) setShop(data);
       })
-      .catch(() => setShop(null));
+      .catch(() => {
+        if (active) setShop(null);
+      });
     getBusinessProfile()
       .then((data) => {
-        if (data?.kosh_business_id) setBusinessId(data.kosh_business_id);
+        if (active && data?.kosh_business_id) {
+          setBusinessId(data.kosh_business_id);
+        }
       })
       .catch(() => {});
+    getSalesBillingSettings()
+      .then((dbSettings) => {
+        if (!active || !dbSettings) return;
+        const mapped: PosConfigSettings = {
+          doPrint: Boolean(dbSettings.auto_print_after_save),
+          doWhatsApp: Boolean(dbSettings.send_whatsapp_invoice),
+          paymentTiming:
+            dbSettings.payment_marking_timing === "post_save"
+              ? "post_save"
+              : "before_save",
+          doSplit: Boolean(dbSettings.enable_split_payments),
+        };
+        setConfigSettings(mapped);
+        setDoPrint(mapped.doPrint);
+        setDoWhatsApp(mapped.doWhatsApp);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("kosh_pos_config", JSON.stringify(mapped));
+        }
+      })
+      .catch(() => {});
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === "kosh_pos_config" && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue) as PosConfigSettings;
+          setConfigSettings(parsed);
+          setDoPrint(Boolean(parsed.doPrint));
+          setDoWhatsApp(Boolean(parsed.doWhatsApp));
+        } catch {}
+      }
+    };
+    window.addEventListener("storage", handleStorageSync);
+
+    return () => {
+      active = false;
+      window.removeEventListener("storage", handleStorageSync);
+    };
   }, []);
 
   const handleFieldChange = (field: keyof SalePayload, value: any) => {
@@ -277,51 +336,95 @@ const SaleSummarySection = ({
     skipWarning = false,
   ) => {
     let finalCustomerId = sale.customer_id;
-    let finalCustomerName = sale.customer_name;
-    const hasManualName = !!customer?.name || !!resolvedCustomer?.name;
+    const rawName = (
+      resolvedCustomer?.name ||
+      customer?.name ||
+      sale.customer_name ||
+      ""
+    ).trim();
+    const rawPhone = (
+      resolvedCustomer?.phone ||
+      customer?.phone ||
+      sale.customer_phone ||
+      ""
+    ).trim();
 
-    // Only fallback to Walk-in if no customer ID is set AND no manual name was provided
-    if ((!finalCustomerId || finalCustomerId === 0) && !hasManualName) {
-      try {
-        // Query backend for Walk-in Customer
-        const { getCustomers } = await import("../../lib/api/customerService");
-        const res = await getCustomers({
-          query: "Walk-in Customer",
-          all: true,
-        });
-        let walkIn = res.records.find(
-          (c: any) => c.name.toLowerCase() === "walk-in customer",
-        );
+    const walkInId = walkInCustomer?.id ? Number(walkInCustomer.id) : 0;
+    const walkInPhone = String(walkInCustomer?.phone || "0000000000").trim();
+    const isWalkInPhone =
+      !rawPhone || rawPhone === "0000000000" || rawPhone === walkInPhone;
+    const isWalkInName =
+      !rawName || rawName.toLowerCase() === "walk-in customer";
 
-        if (!walkIn) {
-          const { createCustomer } =
+    let finalCustomerName = rawName || "Walk-in Customer";
+    let finalCustomerPhone = rawPhone || (useDefaultWalkIn ? walkInPhone : "");
+
+    // Case A: User changed BOTH Name and Phone (not Walk-in name & not Walk-in phone),
+    // and was not using a different dropdown-selected customer -> Must create a new customer!
+    if (
+      !resolvedCustomer?.id &&
+      !isWalkInName &&
+      !isWalkInPhone &&
+      (!finalCustomerId ||
+        finalCustomerId === 0 ||
+        finalCustomerId === walkInId)
+    ) {
+      finalCustomerId = null;
+    }
+
+    // Case B: Auto Walk-in is enabled (or name is Walk-in) and phone remained the Walk-in phone
+    // (including when ONLY the Name was changed, e.g. "Rahul" with "0000000000") ->
+    // Keep Walk-in Customer ID, but store the bill under `finalCustomerName`!
+    if (
+      !resolvedCustomer?.id &&
+      (!finalCustomerId || finalCustomerId === 0) &&
+      isWalkInPhone &&
+      (useDefaultWalkIn || isWalkInName)
+    ) {
+      if (walkInId > 0) {
+        finalCustomerId = walkInId;
+        finalCustomerPhone = walkInPhone;
+      } else {
+        try {
+          const { getCustomers } =
             await import("../../lib/api/customerService");
-          walkIn = await createCustomer({
-            name: "Walk-in Customer",
-            phone: "",
-            address: "",
-            city: "",
-            state: "",
-            pincode: "",
-            gst_no: "",
+          const res = await getCustomers({
+            query: "Walk-in Customer",
+            all: true,
           });
-        }
+          let walkIn = res.records.find(
+            (c: any) => c.name.toLowerCase() === "walk-in customer",
+          );
 
-        if (walkIn && walkIn.id) {
-          finalCustomerId = walkIn.id;
-          finalCustomerName = walkIn.name;
+          if (!walkIn) {
+            const { createCustomer } =
+              await import("../../lib/api/customerService");
+            walkIn = await createCustomer({
+              name: "Walk-in Customer",
+              phone: "0000000000",
+              address: "",
+              city: "",
+              state: "",
+              pincode: "",
+              gst_no: "",
+            });
+          }
+
+          if (walkIn && walkIn.id) {
+            finalCustomerId = walkIn.id;
+            finalCustomerPhone = walkIn.phone || "0000000000";
+          }
+        } catch (e) {
+          console.error("Failed to auto-assign Walk-in Customer:", e);
         }
-      } catch (e) {
-        console.error("Failed to auto-assign Walk-in Customer:", e);
       }
     }
 
-    const finalCustomerPhone =
-      customer?.phone || resolvedCustomer?.phone || sale.customer_phone || "";
-
     if (!finalCustomerId || finalCustomerId === 0) {
-      if (!customer?.name || !finalCustomerPhone) {
-        toast.error("Customer Name and Phone Number are required.");
+      if (!rawName || !finalCustomerPhone || isWalkInPhone) {
+        toast.error(
+          "Please enter both Customer Name and a valid Mobile Number to create a new customer.",
+        );
         return;
       }
     }
@@ -358,11 +461,12 @@ const SaleSummarySection = ({
           customer_name: finalCustomerName,
           customer_phone: finalCustomerPhone,
         };
-      } else if (!sale.customer_id || sale.customer_id === 0) {
+      } else {
+        // Create new customer and link the sale to the newly created customer's ID
         const phoneToUse = finalCustomerPhone;
         try {
           const customerRes = await createCustomer({
-            name: customer?.name!,
+            name: finalCustomerName,
             phone: phoneToUse,
             address: customer?.address,
             city: customer?.city,
@@ -373,6 +477,7 @@ const SaleSummarySection = ({
           saleDataWithCustomer = {
             ...saleDataWithCustomer,
             customer_id: customerRes.id,
+            customer_name: finalCustomerName,
             customer_phone: phoneToUse,
           };
         } catch (err: any) {
@@ -565,7 +670,9 @@ const SaleSummarySection = ({
         const wsSettings = wsSettingsRes?.settings;
         const isOfficialRoute =
           wsSettings?.route_invoice === "official" ||
-          (wsSettings?.official_enabled && wsSettings?.route_invoice !== "unofficial" && wsSettings?.route_invoice !== "none");
+          (wsSettings?.official_enabled &&
+            wsSettings?.route_invoice !== "unofficial" &&
+            wsSettings?.route_invoice !== "none");
 
         if (!isOfficialRoute && window.electron?.sendWhatsAppMessage) {
           window.electron.sendWhatsAppMessage(targetPhone, message);

@@ -6,8 +6,10 @@ import {
   Box,
   Chip,
   IconButton,
+  Button,
+  Stack,
 } from "@mui/material";
-import { X } from "lucide-react";
+import { X, RotateCcw } from "lucide-react";
 import Grid from "@mui/material/GridLegacy";
 import { menuSections } from "../config/menu"; // Ensure path is correct
 
@@ -56,11 +58,13 @@ const ALL_SHORTCUTS = [GENERAL_SHORTCUTS, NAVIGATION_SHORTCUTS];
 interface KeyboardShortcutsModalProps {
   open: boolean;
   onClose: () => void;
+  onReplayTutorial?: () => void;
 }
 
 export default function KeyboardShortcutsModal({
   open,
   onClose,
+  onReplayTutorial,
 }: KeyboardShortcutsModalProps) {
   return (
     <Dialog
@@ -78,9 +82,31 @@ export default function KeyboardShortcutsModal({
           pb: 1,
         }}
       >
-        <Typography variant="h6" fontWeight="bold">
-          Keyboard Shortcuts
-        </Typography>
+        <Stack direction="row" alignItems="center" spacing={1.5}>
+          <Typography variant="h6" fontWeight="bold">
+            Shortcuts
+          </Typography>
+          {onReplayTutorial && (
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<RotateCcw size={14} />}
+              onClick={() => {
+                onClose();
+                onReplayTutorial();
+              }}
+              sx={{
+                borderRadius: "8px",
+                textTransform: "none",
+                fontWeight: 600,
+                fontSize: "0.75rem",
+                py: 0.35,
+              }}
+            >
+              Replay Tutorial
+            </Button>
+          )}
+        </Stack>
         <IconButton onClick={onClose} size="small">
           <X size={20} />
         </IconButton>

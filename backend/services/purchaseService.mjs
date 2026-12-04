@@ -267,9 +267,6 @@ export async function updatePurchase(id, purchaseData) {
   const oldPurchase = purchaseRepository.getPurchaseById(id);
   if (!oldPurchase) throw new Error("Purchase not found");
 
-  // Deduplicate & normalize batch barcodes before persisting (heals duplicates on edit)
-  normalizeAndDeduplicatePurchaseBatches(purchaseData.items, id);
-
   const transaction = db.transaction(() => {
     // 1. Fetch all existing product_batches tied to this purchase
     const existingBatches = db
@@ -383,12 +380,11 @@ export async function updatePurchase(id, purchaseData) {
 
         const effectiveBatchQty = Math.max(0, baseQty - salesCount);
 
-        // DIRECTLY UPDATE product_batches: barcode, batch_number, mrp, mop, margin, mfw_price, quantity, dates
+        // DIRECTLY UPDATE product_batches: batch_number, mrp, mop, margin, mfw_price, quantity, dates (preserve existing barcode)
         db.prepare(
           `
           UPDATE product_batches 
-          SET barcode = ?,
-              batch_number = COALESCE(?, batch_number),
+          SET batch_number = COALESCE(?, batch_number),
               mrp = ?,
               mop = ?,
               margin = ?,
@@ -400,7 +396,6 @@ export async function updatePurchase(id, purchaseData) {
           WHERE id = ?
         `,
         ).run(
-          item.barcode || matchedBatch.barcode,
           item.batch_number || null,
           item.mrp || 0,
           item.mop || 0,
@@ -593,68 +588,32 @@ export async function getPurchasesBySupplierIdService(
   }
 }
 
-export async function getPurchaseSummaryService(query) {
-  const { filter, from, to } = query;
-  return await purchaseRepository.getPurchaseSummary({
-    filter,
-    start_date: from,
-    end_date: to,
-  });
+export async function getPurchaseSummaryService(query = {}) {
+  return await purchaseRepository.getPurchaseSummary(query);
 }
 
-export async function getTopSuppliersService(query) {
-  const { filter = "month", start_date, end_date, year } = query;
-  return await purchaseRepository.getTopSuppliers({
-    filter,
-    start_date,
-    end_date,
-    year,
-  });
+export async function getTopSuppliersService(query = {}) {
+  return await purchaseRepository.getTopSuppliers(query);
 }
 
-export function getCategorySpendService(query) {
-  const { filter = "month", start_date, end_date, year } = query;
-  return purchaseRepository.getCategoryWiseSpend({
-    filter,
-    start_date,
-    end_date,
-    year,
-  });
+export function getCategorySpendService(query = {}) {
+  return purchaseRepository.getCategoryWiseSpend(query);
 }
 
-export function getPurchaseStatsService() {
-  return purchaseRepository.getPurchaseStats();
+export function getPurchaseStatsService(query = {}) {
+  return purchaseRepository.getPurchaseStats(query);
 }
 
-export function getPurchaseOrderMetricsService(query) {
-  const { filter = "month", start_date, end_date, year } = query;
-  return purchaseRepository.getPurchaseOrderMetrics({
-    filter,
-    start_date,
-    end_date,
-    year,
-  });
+export function getPurchaseOrderMetricsService(query = {}) {
+  return purchaseRepository.getPurchaseOrderMetrics(query);
 }
 
-export function getTopPurchasedProductsService(query) {
-  const { filter = "month", start_date, end_date, year, limit } = query;
-  return purchaseRepository.getTopPurchasedProducts({
-    filter,
-    start_date,
-    end_date,
-    year,
-    limit,
-  });
+export function getTopPurchasedProductsService(query = {}) {
+  return purchaseRepository.getTopPurchasedProducts(query);
 }
 
-export function getPurchasePaymentModeBreakdownService(query) {
-  const { filter = "month", start_date, end_date, year } = query;
-  return purchaseRepository.getPurchasePaymentModeBreakdown({
-    filter,
-    start_date,
-    end_date,
-    year,
-  });
+export function getPurchasePaymentModeBreakdownService(query = {}) {
+  return purchaseRepository.getPurchasePaymentModeBreakdown(query);
 }
 
 export function processPurchaseReturnService(payload) {

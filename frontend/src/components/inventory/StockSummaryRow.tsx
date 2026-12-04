@@ -15,13 +15,8 @@ import type {
   StockByCategory,
 } from "../../lib/types/inventoryDashboardTypes";
 
-// 👇 Format large numbers like 1.2K, 5.3L, 10.5Cr
-function formatShortNumber(value: number): string {
-  if (value >= 1e7) return (value / 1e7)?.toFixed(1) + "Cr";
-  if (value >= 1e5) return (value / 1e5)?.toFixed(1) + "L";
-  if (value >= 1e3) return (value / 1e3)?.toFixed(1) + "K";
-  return value?.toFixed(0);
-}
+const formatFullCurrency = (value: number | undefined): string =>
+  `₹${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 
 export default function StockSummaryRow() {
   const [data, setData] = useState<TotalStockSummaryResponse | null>(null);
@@ -40,77 +35,175 @@ export default function StockSummaryRow() {
         display: "flex",
         alignItems: "stretch",
         gap: 2,
-        p: 2,
+        py: 1,
         overflowX: "auto",
-        whiteSpace: "nowrap",
       }}
     >
-      {/* 🔹 Total Stock Summary Card */}
+      {/* 🔹 Total Stock (MRP Valuation) Card */}
       <Tooltip
-        title={`Quantity: ${overall.total_quantity} units | Value: ₹${
-          overall.total_value?.toLocaleString() || 0
-        }`}
+        title={`Total Units: ${overall.total_quantity} | Retail (MRP): ${formatFullCurrency(
+          overall.total_value,
+        )} | Potential Margin: ${formatFullCurrency(overall.potential_profit)}`}
         arrow
       >
         <Card
+          elevation={0}
           sx={{
-            width: 180,
+            minWidth: 195,
             flexShrink: 0,
+            bgcolor: "#ffffff",
+            borderRadius: "14px",
+            border: "1px solid rgba(26, 39, 68, 0.08)",
             borderLeft: "4px solid #1976d2",
             cursor: "help",
           }}
         >
-          <CardContent>
-            <Typography fontSize="1.5rem" fontWeight={700} color="primary">
-              ₹{formatShortNumber(overall.total_value)}
+          <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+            <Typography
+              fontSize="clamp(1.1rem, 1.35vw, 1.35rem)"
+              fontWeight={800}
+              color="primary"
+            >
+              {formatFullCurrency(overall.total_value)}
             </Typography>
-            <Typography fontSize="0.9rem" fontWeight={600}>
-              Total Stock
+            <Typography fontSize="0.85rem" fontWeight={700} mt={0.25}>
+              Stock (MRP)
             </Typography>
-            <Typography fontSize="0.75rem" color="text.secondary">
-              Valuation
+            <Typography fontSize="0.74rem" color="text.secondary">
+              {overall.total_quantity || 0} Units in Stock
             </Typography>
           </CardContent>
         </Card>
       </Tooltip>
 
-      <Card sx={{ width: 140, flexShrink: 0, borderLeft: "4px solid #9c27b0" }}>
-        <CardContent>
-          <Typography fontSize="1.5rem" fontWeight={700} color="secondary">
-            {overall.total_skus || 0}
-          </Typography>
-          <Typography fontSize="0.9rem" fontWeight={600}>
-            Unique SKUs
-          </Typography>
-          <Typography fontSize="0.75rem" color="text.secondary">
-            In System
-          </Typography>
-        </CardContent>
-      </Card>
+      {/* 🔹 Total Stock (Cost Valuation) Card */}
+      <Tooltip
+        title={`Asset Cost Value: ${formatFullCurrency(
+          overall.total_cost_value,
+        )} | Potential Profit: ${formatFullCurrency(overall.potential_profit)}`}
+        arrow
+      >
+        <Card
+          elevation={0}
+          sx={{
+            minWidth: 195,
+            flexShrink: 0,
+            bgcolor: "#ffffff",
+            borderRadius: "14px",
+            border: "1px solid rgba(26, 39, 68, 0.08)",
+            borderLeft: "4px solid #2e7d32",
+            cursor: "help",
+          }}
+        >
+          <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+            <Typography
+              fontSize="clamp(1.1rem, 1.35vw, 1.35rem)"
+              fontWeight={800}
+              color="success.main"
+            >
+              {formatFullCurrency(overall.total_cost_value)}
+            </Typography>
+            <Typography fontSize="0.85rem" fontWeight={700} mt={0.25}>
+              Stock (Cost)
+            </Typography>
+            <Typography fontSize="0.74rem" color="text.secondary">
+              Margin: {formatFullCurrency(overall.potential_profit)}
+            </Typography>
+          </CardContent>
+        </Card>
+      </Tooltip>
 
-      <Card sx={{ width: 140, flexShrink: 0, borderLeft: "4px solid #d32f2f" }}>
-        <CardContent>
-          <Typography fontSize="1.5rem" fontWeight={700} color="error">
+      {/* 🔹 Unique SKUs & Variants */}
+      <Tooltip
+        title={`Active Products: ${overall.total_skus || 0} | Active Batches: ${
+          overall.active_batches || 0
+        } | Active Variants: ${overall.active_variants || 0}`}
+        arrow
+      >
+        <Card
+          elevation={0}
+          sx={{
+            minWidth: 175,
+            flexShrink: 0,
+            bgcolor: "#ffffff",
+            borderRadius: "14px",
+            border: "1px solid rgba(26, 39, 68, 0.08)",
+            borderLeft: "4px solid #9c27b0",
+            cursor: "help",
+          }}
+        >
+          <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+            <Typography
+              fontSize="clamp(1.1rem, 1.35vw, 1.35rem)"
+              fontWeight={800}
+              color="secondary"
+            >
+              {overall.total_skus || 0}
+            </Typography>
+            <Typography fontSize="0.85rem" fontWeight={700} mt={0.25}>
+              Active Products
+            </Typography>
+            <Typography fontSize="0.74rem" color="text.secondary">
+              {overall.active_variants || 0} Variants •{" "}
+              {overall.active_batches || 0} Batches
+            </Typography>
+          </CardContent>
+        </Card>
+      </Tooltip>
+
+      {/* 🔹 Out of Stock */}
+      <Card
+        elevation={0}
+        sx={{
+          minWidth: 145,
+          flexShrink: 0,
+          bgcolor: "#ffffff",
+          borderRadius: "14px",
+          border: "1px solid rgba(26, 39, 68, 0.08)",
+          borderLeft: "4px solid #d32f2f",
+        }}
+      >
+        <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+          <Typography
+            fontSize="clamp(1.1rem, 1.35vw, 1.35rem)"
+            fontWeight={800}
+            color="error"
+          >
             {overall.out_of_stock || 0}
           </Typography>
-          <Typography fontSize="0.9rem" fontWeight={600}>
+          <Typography fontSize="0.85rem" fontWeight={700} mt={0.25}>
             Out of Stock
           </Typography>
-          <Typography fontSize="0.75rem" color="text.secondary">
+          <Typography fontSize="0.74rem" color="text.secondary">
             Action Needed
           </Typography>
         </CardContent>
       </Card>
 
-      <Card sx={{ width: 140, flexShrink: 0, borderLeft: "4px solid #ed6c02" }}>
-        <CardContent>
-          <Typography fontSize="1.5rem" fontWeight={700} color="warning.main">
+      {/* 🔹 Low Stock */}
+      <Card
+        elevation={0}
+        sx={{
+          minWidth: 145,
+          flexShrink: 0,
+          bgcolor: "#ffffff",
+          borderRadius: "14px",
+          border: "1px solid rgba(26, 39, 68, 0.08)",
+          borderLeft: "4px solid #ed6c02",
+        }}
+      >
+        <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+          <Typography
+            fontSize="clamp(1.1rem, 1.35vw, 1.35rem)"
+            fontWeight={800}
+            color="warning.main"
+          >
             {overall.low_stock || 0}
           </Typography>
-          <Typography fontSize="0.9rem" fontWeight={600}>
+          <Typography fontSize="0.85rem" fontWeight={700} mt={0.25}>
             Low Stock
           </Typography>
-          <Typography fontSize="0.75rem" color="text.secondary">
+          <Typography fontSize="0.74rem" color="text.secondary">
             Needs Restock
           </Typography>
         </CardContent>
@@ -125,39 +218,43 @@ export default function StockSummaryRow() {
           display: "flex",
           gap: 1.5,
           overflowX: "auto",
-          py: 1,
         }}
       >
         {byCategory.map((cat: StockByCategory, index) => (
           <Tooltip
             key={index}
             arrow
-            title={`Category: ${cat.category || "Uncategorized"} | Quantity: ${
+            title={`Category: ${cat.category || "Uncategorized"} | Qty: ${
               cat.total_quantity
-            } | Value: ₹${cat.total_value?.toLocaleString() || 0}`}
+            } units | MRP Val: ${formatFullCurrency(
+              cat.total_value,
+            )} | Cost Val: ${formatFullCurrency(cat.total_cost_value)}`}
           >
             <Card
+              elevation={0}
               sx={{
-                width: 160,
+                minWidth: 175,
                 flexShrink: 0,
-                background: "#f9f9f9",
+                bgcolor: "#ffffff",
+                borderRadius: "14px",
+                border: "1px solid rgba(26, 39, 68, 0.08)",
                 borderLeft: "4px solid #7e57c2",
                 cursor: "help",
               }}
             >
-              <CardContent>
+              <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
                 <Typography
-                  fontSize="1.3rem"
-                  fontWeight={700}
-                  color="secondary"
+                  fontSize="clamp(1.05rem, 1.25vw, 1.25rem)"
+                  fontWeight={800}
+                  color="#7e57c2"
                 >
-                  ₹{formatShortNumber(cat.total_value)}
+                  {formatFullCurrency(cat.total_value)}
                 </Typography>
-                <Typography fontSize="0.85rem" fontWeight={600}>
+                <Typography fontSize="0.84rem" fontWeight={700} mt={0.25}>
                   {cat.category || "Uncategorized"}
                 </Typography>
-                <Typography fontSize="0.75rem" color="text.secondary">
-                  In Stock
+                <Typography fontSize="0.73rem" color="text.secondary">
+                  {cat.total_quantity || 0} Units ({cat.sku_count || 0} SKUs)
                 </Typography>
               </CardContent>
             </Card>

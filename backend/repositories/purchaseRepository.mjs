@@ -556,91 +556,493 @@ export function getPurchasesBySupplierId(supplierId, filters = {}) {
   };
 }
 
-export function getPurchaseSummary({ filter, start_date, end_date }) {
-  const { where, params } = getDateFilter({
-    filter,
-    from: start_date,
-    to: end_date,
+export function getPurchaseSummary(filters = {}) {
+  const { where: pWhere, params: pParams } = getDateFilter({
+    ...filters,
     alias: "p",
+    dateColumn: "date",
   });
-  const totalStmt = db.prepare(
-    `SELECT SUM(total_amount) AS total_amount, SUM(paid_amount) AS paid_amount FROM purchases p WHERE ${where}`,
+  const { where: tWhere, params: tParams } = getDateFilter({
+    ...filters,
+    alias: "t",
+    dateColumn: "transaction_date",
+  });
+
+  // 1. Bill-level reconciliation for period bills
+  const bills = db
+    .prepare(
+      `
+    SELECT
+      p.id,
+      p.date,
+      p.total_amount,
+      p.paid_amount,
+      p.is_inclusive_tax,
+      p.is_reverse_charge,
+      COALESCE((
+        SELECT SUM(CASE
+          WHEN t.type IN ('payment_out', 'purchase') THEN ABS(t.amount)
+          WHEN t.type = 'payment_in' THEN -ABS(t.amount)
+          ELSE 0 END)
+        FROM transactions t
+        WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.status != 'deleted'
+      ), p.paid_amount, 0) AS reconciled_paid,
+      COALESCE((
+        SELECT SUM(ABS(t.amount))
+        FROM transactions t
+        WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.type = 'debit_note' AND t.status != 'deleted'
+      ), 0) AS bill_dn_amount
+    FROM purchases p
+    WHERE ${pWhere} AND p.status != 'cancelled'
+  `,
+    )
+    .all(...pParams);
+
+  let grossAmount = 0;
+  let dnOnPeriodBills = 0;
+  let paidOnPeriodBills = 0;
+  let periodUnpaid = 0;
+
+  for (const b of bills) {
+    const total = Number(b.total_amount) || 0;
+    const dn = Math.max(0, Number(b.bill_dn_amount) || 0);
+    const paid = Math.max(0, Number(b.reconciled_paid) || 0);
+    const adjustedTotal = Math.max(0, total - dn);
+    const balance = Math.max(0, adjustedTotal - paid);
+
+    grossAmount += total;
+    dnOnPeriodBills += dn;
+    paidOnPeriodBills += paid;
+    periodUnpaid += balance;
+  }
+
+  // 2. Period Supplier Transactions (Actual Cash Out, Supplier Refunds In, Debit Notes in Period)
+  const transSummary = db
+    .prepare(
+      `
+    SELECT
+      COALESCE(SUM(CASE WHEN t.type = 'payment_out' THEN ABS(t.amount) ELSE 0 END), 0) AS paymentOut,
+      COALESCE(SUM(CASE WHEN t.type = 'payment_in' THEN ABS(t.amount) ELSE 0 END), 0) AS paymentIn,
+      COALESCE(SUM(CASE WHEN t.type = 'debit_note' THEN ABS(t.amount) ELSE 0 END), 0) AS debitNoteAmount,
+      COALESCE(SUM(CASE WHEN t.type = 'debit_note' THEN ABS(COALESCE(t.gst_amount, 0)) ELSE 0 END), 0) AS debitNoteGst,
+      SUM(CASE WHEN t.type = 'debit_note' THEN 1 ELSE 0 END) AS debitNoteCount
+    FROM transactions t
+    WHERE ${tWhere} AND t.entity_type = 'supplier' AND t.status != 'deleted'
+  `,
+    )
+    .get(...tParams);
+
+  // 3. Item-level calculations for Input GST (ITC), Units, Discounts, and Item Returns
+  const items = db
+    .prepare(
+      `
+    SELECT
+      pi.purchase_id,
+      pi.quantity,
+      COALESCE(pi.return_quantity, 0) AS return_quantity,
+      pi.rate,
+      COALESCE(pi.discount, 0) AS discount,
+      COALESCE(pi.gst_rate, pr.gst_rate, 0) AS gst_rate,
+      pi.price,
+      p.is_inclusive_tax,
+      p.is_reverse_charge
+    FROM purchase_items pi
+    JOIN purchases p ON pi.purchase_id = p.id
+    JOIN products pr ON pi.product_id = pr.id
+    WHERE ${pWhere} AND p.status != 'cancelled'
+  `,
+    )
+    .all(...pParams);
+
+  let purchasedUnits = 0;
+  let returnedUnits = 0;
+  let grossTaxable = 0;
+  let grossInputGst = 0;
+  let itemReturnGst = 0;
+  let netTaxable = 0;
+  let netInputGst = 0;
+  let itemReturnValue = 0;
+  let totalDiscount = 0;
+  const returnedPurchaseIds = new Set();
+
+  for (const item of items) {
+    const grossQty = Number(item.quantity) || 0;
+    const retQty = Math.min(grossQty, Math.max(0, Number(item.return_quantity) || 0));
+    const netQty = Math.max(0, grossQty - retQty);
+
+    purchasedUnits += grossQty;
+    if (retQty > 0) {
+      returnedUnits += retQty;
+      returnedPurchaseIds.add(item.purchase_id);
+    }
+
+    const rate = Number(item.rate) || 0;
+    const discPct = Number(item.discount) || 0;
+    const gstPct = Number(item.gst_rate) || 0;
+    const isInclusive = item.is_inclusive_tax === 1;
+
+    const unitAfterDisc = rate * (1 - discPct / 100);
+    totalDiscount += Math.max(0, rate - unitAfterDisc) * netQty;
+
+    const unitTaxable = isInclusive
+      ? unitAfterDisc / (1 + gstPct / 100)
+      : unitAfterDisc;
+    const unitGst = isInclusive
+      ? unitAfterDisc - unitTaxable
+      : unitTaxable * (gstPct / 100);
+    const unitGrossPrice =
+      grossQty > 0 && item.price > 0
+        ? Number(item.price) / grossQty
+        : unitTaxable + unitGst;
+
+    itemReturnValue += unitGrossPrice * retQty;
+    grossTaxable += unitTaxable * grossQty;
+    grossInputGst += unitGst * grossQty;
+    itemReturnGst += unitGst * retQty;
+    netTaxable += unitTaxable * netQty;
+    netInputGst += unitGst * netQty;
+  }
+
+  // 4. All-time Supplier Payables across the business
+  const allTimePayablesRow = db
+    .prepare(
+      `
+    SELECT (
+      (SELECT COALESCE(SUM(total_amount), 0) FROM purchases WHERE status != 'cancelled')
+      +
+      (SELECT COALESCE(SUM(ABS(amount)), 0) FROM transactions WHERE type = 'payment_in' AND status != 'deleted' AND entity_type = 'supplier')
+      -
+      (SELECT COALESCE(SUM(ABS(amount)), 0) FROM transactions WHERE type IN ('payment_out', 'debit_note') AND status != 'deleted' AND entity_type = 'supplier')
+    ) AS pending
+  `,
+    )
+    .get();
+
+  // 5. Trend Data (Gross vs Returns vs Net Purchase by Period)
+  const isDaily = filters.filter === "month" || filters.filter === "today";
+  const periodExprPurchase = isDaily
+    ? "date(p.date)"
+    : "strftime('%Y-%m', p.date)";
+  const periodExprTrans = isDaily
+    ? "date(t.transaction_date)"
+    : "strftime('%Y-%m', t.transaction_date)";
+
+  const purchaseByPeriod = db
+    .prepare(
+      `
+    SELECT
+      ${periodExprPurchase} AS period,
+      COALESCE(SUM(p.total_amount), 0) AS gross_total,
+      COALESCE(SUM(
+        (SELECT COALESCE(SUM((COALESCE(NULLIF(pi.price, 0), pi.rate * pi.quantity) / NULLIF(pi.quantity, 0)) * COALESCE(pi.return_quantity, 0)), 0)
+         FROM purchase_items pi WHERE pi.purchase_id = p.id)
+      ), 0) AS item_return_total
+    FROM purchases p
+    WHERE ${pWhere} AND p.status != 'cancelled'
+    GROUP BY period
+    ORDER BY period
+  `,
+    )
+    .all(...pParams);
+
+  const dnByPeriod = db
+    .prepare(
+      `
+    SELECT
+      ${periodExprTrans} AS period,
+      COALESCE(SUM(ABS(t.amount)), 0) AS dn_total
+    FROM transactions t
+    WHERE ${tWhere} AND t.type = 'debit_note' AND t.status != 'deleted'
+    GROUP BY period
+    ORDER BY period
+  `,
+    )
+    .all(...tParams);
+
+  const periodMap = new Map();
+  for (const row of purchaseByPeriod) {
+    if (!row.period) continue;
+    periodMap.set(row.period, {
+      period: row.period,
+      gross_total: Number(row.gross_total || 0),
+      item_return_total: Number(row.item_return_total || 0),
+      dn_total: 0,
+    });
+  }
+  for (const row of dnByPeriod) {
+    if (!row.period) continue;
+    const existing = periodMap.get(row.period) || {
+      period: row.period,
+      gross_total: 0,
+      item_return_total: 0,
+      dn_total: 0,
+    };
+    existing.dn_total = Number(row.dn_total || 0);
+    periodMap.set(row.period, existing);
+  }
+
+  const monthly = Array.from(periodMap.values())
+    .sort((a, b) => a.period.localeCompare(b.period))
+    .map((entry) => {
+      const returnTotal = Math.max(entry.dn_total, entry.item_return_total);
+      const netTotal = Math.max(0, entry.gross_total - returnTotal);
+      return {
+        period: entry.period,
+        gross_total: parseFloat(entry.gross_total.toFixed(2)),
+        return_total: parseFloat(returnTotal.toFixed(2)),
+        total: parseFloat(netTotal.toFixed(2)),
+      };
+    });
+
+  const returnAmount = Math.max(
+    Number(transSummary?.debitNoteAmount || 0),
+    dnOnPeriodBills,
+    itemReturnValue,
   );
-  const monthlyStmt = db.prepare(
-    `SELECT ${
-      filter === "month" ? "date(p.date)" : "strftime('%Y-%m', p.date)"
-    } AS period, SUM(total_amount) AS total FROM purchases p WHERE ${where} GROUP BY period ORDER BY period`,
+  const netAmount = Math.max(0, grossAmount - returnAmount);
+  const returnGst = Math.max(
+    Number(transSummary?.debitNoteGst || 0),
+    itemReturnGst,
   );
-  const totals = totalStmt.get(...params);
-  const monthly = monthlyStmt.all(...params);
+  const effectiveNetInputGst = Math.max(0, grossInputGst - returnGst);
+  const netMoneyOut = Math.max(
+    0,
+    Number(transSummary?.paymentOut || 0) - Number(transSummary?.paymentIn || 0),
+  );
+  const paidAmount = Math.max(paidOnPeriodBills, netMoneyOut);
+  const debitNoteCount = Math.max(
+    Number(transSummary?.debitNoteCount || 0),
+    returnedPurchaseIds.size,
+  );
+
   return {
-    ...totals,
-    unpaid_amount: (totals.total_amount || 0) - (totals.paid_amount || 0),
+    gross_amount: parseFloat(grossAmount.toFixed(2)),
+    return_amount: parseFloat(returnAmount.toFixed(2)),
+    debit_note_count: debitNoteCount,
+    purchased_units: parseFloat(purchasedUnits.toFixed(2)),
+    returned_units: parseFloat(returnedUnits.toFixed(2)),
+    net_units: parseFloat(Math.max(0, purchasedUnits - returnedUnits).toFixed(2)),
+
+    net_amount: parseFloat(netAmount.toFixed(2)),
+    total_amount: parseFloat(netAmount.toFixed(2)),
+
+    gross_taxable: parseFloat(grossTaxable.toFixed(2)),
+    net_taxable: parseFloat(netTaxable.toFixed(2)),
+    gross_input_gst: parseFloat(grossInputGst.toFixed(2)),
+    return_gst: parseFloat(returnGst.toFixed(2)),
+    net_input_gst: parseFloat(effectiveNetInputGst.toFixed(2)),
+    total_discount: parseFloat(totalDiscount.toFixed(2)),
+
+    paid_amount: parseFloat(paidAmount.toFixed(2)),
+    money_out: parseFloat(Number(transSummary?.paymentOut || 0).toFixed(2)),
+    unpaid_amount: parseFloat(periodUnpaid.toFixed(2)),
+    all_time_payables: parseFloat(
+      Math.max(0, Number(allTimePayablesRow?.pending || 0)).toFixed(2),
+    ),
     monthly,
   };
 }
 
-export function getTopSuppliers({ filter, start_date, end_date, year }) {
+export function getTopSuppliers(filters = {}) {
   const { where, params } = getDateFilter({
-    filter,
-    from: start_date,
-    to: end_date,
-    year,
+    ...filters,
     alias: "p",
+    dateColumn: "date",
   });
   const byAmount = db
     .prepare(
-      `SELECT s.name AS supplier_name, SUM(p.total_amount) AS total FROM purchases p JOIN suppliers s ON p.supplier_id = s.id WHERE ${where} GROUP BY s.id ORDER BY total DESC LIMIT 5`,
+      `
+    SELECT
+      s.name AS supplier_name,
+      COUNT(p.id) AS bill_count,
+      COALESCE(SUM(p.total_amount), 0) AS gross_total,
+      COALESCE(SUM(
+        COALESCE((SELECT SUM(ABS(t.amount)) FROM transactions t WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.type = 'debit_note' AND t.status != 'deleted'), 0)
+      ), 0) AS returns,
+      COALESCE(SUM(
+        MAX(0, p.total_amount - COALESCE((SELECT SUM(ABS(t.amount)) FROM transactions t WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.type = 'debit_note' AND t.status != 'deleted'), 0))
+      ), 0) AS total,
+      COALESCE(SUM(
+        MAX(0, p.total_amount
+          - COALESCE((SELECT SUM(ABS(t.amount)) FROM transactions t WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.type = 'debit_note' AND t.status != 'deleted'), 0)
+          - COALESCE((SELECT SUM(CASE WHEN t.type IN ('payment_out', 'purchase') THEN ABS(t.amount) WHEN t.type = 'payment_in' THEN -ABS(t.amount) ELSE 0 END) FROM transactions t WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.status != 'deleted'), p.paid_amount, 0)
+        )
+      ), 0) AS balance_payable
+    FROM purchases p
+    JOIN suppliers s ON p.supplier_id = s.id
+    WHERE ${where} AND p.status != 'cancelled'
+    GROUP BY s.id
+    ORDER BY total DESC
+    LIMIT 5
+  `,
     )
     .all(...params);
+
   const byQuantity = db
     .prepare(
-      `SELECT s.name AS supplier_name, SUM(pi.quantity) AS total_qty FROM purchases p JOIN suppliers s ON p.supplier_id = s.id JOIN purchase_items pi ON pi.purchase_id = p.id WHERE ${where} GROUP BY s.id ORDER BY total_qty DESC LIMIT 5`,
+      `
+    SELECT
+      s.name AS supplier_name,
+      COALESCE(SUM(pi.quantity - COALESCE(pi.return_quantity, 0)), 0) AS total_qty
+    FROM purchases p
+    JOIN suppliers s ON p.supplier_id = s.id
+    JOIN purchase_items pi ON pi.purchase_id = p.id
+    WHERE ${where} AND p.status != 'cancelled'
+    GROUP BY s.id
+    HAVING total_qty > 0
+    ORDER BY total_qty DESC
+    LIMIT 5
+  `,
     )
     .all(...params);
+
   return { topByAmount: byAmount, topByQuantity: byQuantity };
 }
 
-export function getCategoryWiseSpend({ filter, start_date, end_date, year }) {
+export function getCategoryWiseSpend(filters = {}) {
   const { where, params } = getDateFilter({
-    filter,
-    from: start_date,
-    to: end_date,
-    year,
+    ...filters,
     alias: "p",
+    dateColumn: "date",
   });
   return db
     .prepare(
-      `SELECT c.name AS category_name, SUM(pi.quantity * pi.rate) AS total_spend FROM purchases p JOIN purchase_items pi ON pi.purchase_id = p.id JOIN products pr ON pi.product_id = pr.id JOIN categories c ON pr.category = c.id WHERE ${where} GROUP BY c.id ORDER BY total_spend DESC`,
+      `
+    SELECT
+      COALESCE(c.name, 'Uncategorized') AS category_name,
+      SUM(
+        (COALESCE(NULLIF(pi.price, 0), pi.quantity * pi.rate * (1 - COALESCE(pi.discount, 0) / 100.0)) / NULLIF(pi.quantity, 0))
+        * (pi.quantity - COALESCE(pi.return_quantity, 0))
+      ) AS total_spend,
+      SUM(pi.quantity - COALESCE(pi.return_quantity, 0)) AS net_qty
+    FROM purchases p
+    JOIN purchase_items pi ON pi.purchase_id = p.id
+    JOIN products pr ON pi.product_id = pr.id
+    LEFT JOIN categories c ON pr.category = c.id
+    WHERE ${where}
+      AND p.status != 'cancelled'
+      AND (pi.quantity - COALESCE(pi.return_quantity, 0)) > 0
+    GROUP BY c.id
+    HAVING total_spend > 0
+    ORDER BY total_spend DESC
+  `,
+    )
+    .all(...params)
+    .map((r) => ({
+      ...r,
+      total_spend: parseFloat(Number(r.total_spend || 0).toFixed(2)),
+      net_qty: parseFloat(Number(r.net_qty || 0).toFixed(2)),
+    }));
+}
+
+export function getPurchaseStats(filters = {}) {
+  const { where, params } = getDateFilter({
+    ...filters,
+    alias: "p",
+    dateColumn: "date",
+  });
+
+  const bills = db
+    .prepare(
+      `
+    SELECT
+      p.id,
+      p.supplier_id,
+      p.total_amount,
+      p.paid_amount,
+      COALESCE((
+        SELECT SUM(ABS(t.amount))
+        FROM transactions t
+        WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.type = 'debit_note' AND t.status != 'deleted'
+      ), 0) AS dn_amount,
+      COALESCE((
+        SELECT SUM(CASE
+          WHEN t.type IN ('payment_out', 'purchase') THEN ABS(t.amount)
+          WHEN t.type = 'payment_in' THEN -ABS(t.amount)
+          ELSE 0 END)
+        FROM transactions t
+        WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.status != 'deleted'
+      ), p.paid_amount, 0) AS paid_amt,
+      COALESCE((
+        SELECT SUM(COALESCE(pi.return_quantity, 0))
+        FROM purchase_items pi
+        WHERE pi.purchase_id = p.id
+      ), 0) AS returned_qty
+    FROM purchases p
+    WHERE ${where} AND p.status != 'cancelled'
+  `,
     )
     .all(...params);
-}
 
-export function getPurchaseStats() {
-  const total = db
-    .prepare(`SELECT COUNT(*) AS total_purchases FROM purchases`)
-    .get();
-  const avg = db
-    .prepare(`SELECT AVG(total_amount) AS avg_purchase_value FROM purchases`)
-    .get();
-  const max = db
-    .prepare(`SELECT MAX(total_amount) AS max_purchase FROM purchases`)
-    .get();
+  let totalPurchases = bills.length;
+  let pendingPurchases = 0;
+  let returnedPurchases = 0;
+  let sumNetAmount = 0;
+  let maxPurchase = 0;
+  const supplierSet = new Set();
+
+  for (const b of bills) {
+    if (b.supplier_id) supplierSet.add(b.supplier_id);
+    const netBill = Math.max(0, (Number(b.total_amount) || 0) - (Number(b.dn_amount) || 0));
+    const paid = Math.max(0, Number(b.paid_amt) || 0);
+    sumNetAmount += netBill;
+    if (netBill > maxPurchase) maxPurchase = netBill;
+    if (netBill - paid > 0.9) pendingPurchases++;
+    if (b.dn_amount > 0 || b.returned_qty > 0) returnedPurchases++;
+  }
+
+  const avgPurchaseValue = totalPurchases > 0 ? sumNetAmount / totalPurchases : 0;
+
   const topSupplier = db
     .prepare(
-      `SELECT s.name AS supplier_name, COUNT(*) AS count FROM purchases p JOIN suppliers s ON p.supplier_id = s.id GROUP BY s.id ORDER BY count DESC LIMIT 1`,
+      `
+    SELECT
+      s.id,
+      s.name AS supplier_name,
+      COUNT(p.id) AS count,
+      COALESCE(SUM(
+        MAX(0, p.total_amount - COALESCE((SELECT SUM(ABS(t.amount)) FROM transactions t WHERE t.bill_id = p.id AND t.bill_type = 'purchase' AND t.type = 'debit_note' AND t.status != 'deleted'), 0))
+      ), 0) AS net_spend
+    FROM purchases p
+    JOIN suppliers s ON p.supplier_id = s.id
+    WHERE ${where} AND p.status != 'cancelled'
+    GROUP BY s.id
+    ORDER BY net_spend DESC, count DESC
+    LIMIT 1
+  `,
     )
-    .get();
+    .get(...params);
+
   const recent = db
     .prepare(
-      `SELECT reference_no, date FROM purchases ORDER BY date DESC LIMIT 5`,
+      `
+    SELECT id, reference_no, date, total_amount
+    FROM purchases p
+    WHERE ${where} AND p.status != 'cancelled'
+    ORDER BY p.date DESC, p.id DESC
+    LIMIT 5
+  `,
     )
-    .all();
-  return { ...total, ...avg, ...max, top_supplier: topSupplier, recent };
+    .all(...params);
+
+  return {
+    total_purchases: totalPurchases,
+    pending_purchases: pendingPurchases,
+    returned_purchases: returnedPurchases,
+    unique_suppliers: supplierSet.size,
+    avg_purchase_value: parseFloat(avgPurchaseValue.toFixed(2)),
+    max_purchase: parseFloat(maxPurchase.toFixed(2)),
+    top_supplier: topSupplier || null,
+    recent,
+  };
 }
 
-export function getPurchaseOrderMetrics(filters) {
-  const { where, params } = getDateFilter({ ...filters, alias: "p" });
+export function getPurchaseOrderMetrics(filters = {}) {
+  const { where, params } = getDateFilter({
+    ...filters,
+    alias: "p",
+    dateColumn: "date",
+  });
   const row = db
     .prepare(
       `
@@ -649,7 +1051,8 @@ export function getPurchaseOrderMetrics(filters) {
       SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pendingCount,
       SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END) AS paidCount,
       COUNT(DISTINCT supplier_id) AS uniqueSuppliers
-    FROM purchases p WHERE ${where}
+    FROM purchases p
+    WHERE ${where} AND p.status != 'cancelled'
   `,
     )
     .get(...params);
@@ -664,38 +1067,98 @@ export function getPurchaseOrderMetrics(filters) {
   };
 }
 
-export function getTopPurchasedProducts({ limit = 5, ...filters }) {
-  const { where, params } = getDateFilter({ ...filters, alias: "p" });
+export function getTopPurchasedProducts({ limit = 5, ...filters } = {}) {
+  const { where, params } = getDateFilter({
+    ...filters,
+    alias: "p",
+    dateColumn: "date",
+  });
   const stmt = db.prepare(`
-    SELECT pr.name, SUM(pi.quantity) AS qty, SUM(pi.price) AS revenue
+    SELECT
+      pr.name,
+      SUM(pi.quantity) AS gross_qty,
+      SUM(COALESCE(pi.return_quantity, 0)) AS return_qty,
+      SUM(pi.quantity - COALESCE(pi.return_quantity, 0)) AS qty,
+      SUM(
+        (COALESCE(NULLIF(pi.price, 0), pi.quantity * pi.rate * (1 - COALESCE(pi.discount, 0) / 100.0)) / NULLIF(pi.quantity, 0))
+        * (pi.quantity - COALESCE(pi.return_quantity, 0))
+      ) AS revenue
     FROM purchase_items pi
     JOIN purchases p ON pi.purchase_id = p.id
     JOIN products pr ON pi.product_id = pr.id
-    WHERE ${where}
+    WHERE ${where} AND p.status != 'cancelled'
     GROUP BY pr.id
+    HAVING qty > 0
     ORDER BY revenue DESC
     LIMIT ?
   `);
-  return stmt.all(...params, limit);
+  return stmt.all(...params, Number(limit) || 5).map((r) => ({
+    ...r,
+    qty: parseFloat(Number(r.qty || 0).toFixed(2)),
+    return_qty: parseFloat(Number(r.return_qty || 0).toFixed(2)),
+    revenue: parseFloat(Number(r.revenue || 0).toFixed(2)),
+  }));
 }
 
-export function getPurchasePaymentModeBreakdown(filters) {
-  const { where, params } = getDateFilter({ ...filters, alias: "p" });
-  const totalStmt = db.prepare(
-    `SELECT SUM(paid_amount) AS total FROM purchases p WHERE ${where}`,
-  );
-  const total = totalStmt.get(...params)?.total || 0;
+export function getPurchasePaymentModeBreakdown(filters = {}) {
+  const { where: tWhere, params: tParams } = getDateFilter({
+    ...filters,
+    alias: "t",
+    dateColumn: "transaction_date",
+  });
 
-  const stmt = db.prepare(`
-    SELECT payment_mode AS mode, SUM(paid_amount) AS amount
+  const rows = db
+    .prepare(
+      `
+    SELECT
+      COALESCE(NULLIF(TRIM(t.payment_mode), ''), 'Cash') AS mode,
+      SUM(ABS(t.amount)) AS amount,
+      COUNT(t.id) AS count
+    FROM transactions t
+    WHERE ${tWhere}
+      AND t.type = 'payment_out'
+      AND t.entity_type = 'supplier'
+      AND t.status != 'deleted'
+    GROUP BY LOWER(COALESCE(NULLIF(TRIM(t.payment_mode), ''), 'Cash'))
+    ORDER BY amount DESC
+  `,
+    )
+    .all(...tParams);
+
+  if (rows.length > 0) {
+    const total = rows.reduce((acc, r) => acc + Number(r.amount || 0), 0);
+    return rows.map((row) => ({
+      mode: row.mode,
+      amount: parseFloat(Number(row.amount || 0).toFixed(2)),
+      count: row.count,
+      percentage: total ? Math.round((Number(row.amount || 0) / total) * 100) : 0,
+    }));
+  }
+
+  const { where: pWhere, params: pParams } = getDateFilter({
+    ...filters,
+    alias: "p",
+    dateColumn: "date",
+  });
+  const fallbackRows = db
+    .prepare(
+      `
+    SELECT
+      COALESCE(NULLIF(TRIM(p.payment_mode), ''), 'Cash') AS mode,
+      SUM(p.paid_amount) AS amount
     FROM purchases p
-    WHERE ${where}
-    GROUP BY payment_mode
-  `);
+    WHERE ${pWhere} AND p.status != 'cancelled' AND p.paid_amount > 0
+    GROUP BY LOWER(COALESCE(NULLIF(TRIM(p.payment_mode), ''), 'Cash'))
+    ORDER BY amount DESC
+  `,
+    )
+    .all(...pParams);
 
-  return stmt.all(...params).map((row) => ({
-    ...row,
-    percentage: total ? Math.round((row.amount / total) * 100) : 0,
+  const total = fallbackRows.reduce((acc, r) => acc + Number(r.amount || 0), 0);
+  return fallbackRows.map((row) => ({
+    mode: row.mode,
+    amount: parseFloat(Number(row.amount || 0).toFixed(2)),
+    percentage: total ? Math.round((Number(row.amount || 0) / total) * 100) : 0,
   }));
 }
 

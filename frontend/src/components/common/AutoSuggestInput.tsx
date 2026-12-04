@@ -27,6 +27,7 @@ interface AutoSuggestInputProps {
   placeholder?: string;
   disabled?: boolean;
   allowCreate?: boolean;
+  disableAutoSelect?: boolean;
   variant?: "outlined" | "standard";
   sx?: any;
   inputRef?: (instance: HTMLInputElement | null) => void;
@@ -47,6 +48,7 @@ export default function AutoSuggestInput({
   placeholder = "Select or Type New",
   disabled = false,
   allowCreate = true,
+  disableAutoSelect = false,
   variant = "outlined",
   sx,
   inputRef: externalInputRef,
@@ -83,13 +85,17 @@ export default function AutoSuggestInput({
       const found = options.find((opt) => opt.id === value);
       setInputValue(found ? found.name : String(value));
     } else if (typeof value === "string") {
-      const found = options.find(
-        (opt) =>
-          opt.id === value ||
-          (opt.code && opt.code.toLowerCase() === value.trim().toLowerCase()) ||
-          opt.name.toLowerCase() === value.trim().toLowerCase(),
-      );
-      setInputValue(found ? found.name : value);
+      if (disableAutoSelect) {
+        setInputValue(value);
+      } else {
+        const found = options.find(
+          (opt) =>
+            opt.id === value ||
+            (opt.code && opt.code.toLowerCase() === value.trim().toLowerCase()) ||
+            opt.name.toLowerCase() === value.trim().toLowerCase(),
+        );
+        setInputValue(found ? found.name : value);
+      }
     }
   }, [value, options]);
 
@@ -173,14 +179,16 @@ export default function AutoSuggestInput({
       return;
     }
 
-    // Check if it matches an existing option (case-insensitive)
-    const matchedOpt = options.find(
-      (opt) =>
-        opt.name.toLowerCase() === trimmed.toLowerCase() ||
-        (opt.code && opt.code.toLowerCase() === trimmed.toLowerCase()) ||
-        (opt.id !== undefined &&
-          String(opt.id).toLowerCase() === trimmed.toLowerCase()),
-    );
+    // Check if it matches an existing option (case-insensitive) unless disableAutoSelect is set
+    const matchedOpt = disableAutoSelect
+      ? null
+      : options.find(
+          (opt) =>
+            opt.name.toLowerCase() === trimmed.toLowerCase() ||
+            (opt.code && opt.code.toLowerCase() === trimmed.toLowerCase()) ||
+            (opt.id !== undefined &&
+              String(opt.id).toLowerCase() === trimmed.toLowerCase()),
+        );
 
     if (matchedOpt) {
       ignoreSyncRef.current = true;
@@ -300,6 +308,7 @@ export default function AutoSuggestInput({
   // When options update while typing (e.g. from async onSearch), update ghost suggestion
   useEffect(() => {
     if (
+      disableAutoSelect ||
       !isOpen ||
       !searchQuery ||
       !searchQuery.trim() ||
@@ -366,8 +375,8 @@ export default function AutoSuggestInput({
       setIsOpen(true);
     }
 
-    // If user is deleting or cleared input, do not auto-suggest completion
-    if (isDeleting || !rawVal.trim()) {
+    // If user is deleting, cleared input, or disableAutoSelect is enabled, do not auto-suggest completion
+    if (isDeleting || !rawVal.trim() || disableAutoSelect) {
       setInputValue(rawVal);
       setHighlightedIndex(-1);
       return;

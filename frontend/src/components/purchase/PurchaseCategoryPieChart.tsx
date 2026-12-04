@@ -1,7 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Box, CardContent, Typography, CircularProgress } from "@mui/material";
+import {
+  Box,
+  Typography,
+  CircularProgress,
+  Table,
+  TableHead,
+  TableRow,
+  TableCell,
+  TableBody,
+  TableContainer,
+} from "@mui/material";
+import Grid from "@mui/material/GridLegacy";
 import {
   PieChart,
   Pie,
@@ -12,6 +23,8 @@ import {
 } from "recharts";
 import { fetchCategorySpend } from "../../lib/api/purchaseStatsService";
 import type { CategorySpend } from "../../lib/types/purchaseStatsTypes";
+import type { DashboardFilter } from "../../lib/types/inventoryDashboardTypes";
+import ExpandableChartCard from "../common/ExpandableChartCard";
 
 const COLORS = [
   "#1976d2",
@@ -24,14 +37,27 @@ const COLORS = [
   "#ab47bc",
 ];
 
-export default function PurchaseCategoryPieChart() {
+interface Props {
+  filters?: DashboardFilter;
+}
+
+export default function PurchaseCategoryPieChart({ filters }: Props) {
   const [data, setData] = useState<CategorySpend[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchSpend = async () => {
+      setLoading(true);
       try {
-        const result = await fetchCategorySpend();
+        const result = await fetchCategorySpend(
+          filters
+            ? {
+                filter: filters.filter,
+                start_date: filters.from,
+                end_date: filters.to,
+              }
+            : undefined
+        );
         setData(result || []);
       } catch (error) {
         console.error("Failed to fetch category spend:", error);
@@ -41,82 +67,126 @@ export default function PurchaseCategoryPieChart() {
     };
 
     fetchSpend();
-  }, []);
+  }, [filters]);
+
+  const totalSpend = data.reduce((s, d) => s + Number(d.total_spend || 0), 0);
+
+  const renderPie = (outerRadius = 85, innerRadius = 45) => {
+    if (loading) {
+      return (
+        <Box display="flex" justifyContent="center" alignItems="center" height="100%">
+          <CircularProgress size={24} />
+        </Box>
+      );
+    }
+    if (data.length === 0) {
+      return (
+        <Box display="flex" justifyContent="center" alignItems="center" height="100%">
+          <Typography variant="body2" color="text.secondary">
+            No purchase category data available for this period.
+          </Typography>
+        </Box>
+      );
+    }
+
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <PieChart>
+          <Pie
+            data={data}
+            dataKey="total_spend"
+            nameKey="category_name"
+            cx="50%"
+            cy="50%"
+            outerRadius={outerRadius}
+            innerRadius={innerRadius}
+            paddingAngle={2}
+          >
+            {data.map((_entry, index) => (
+              <Cell
+                key={`cell-${index}`}
+                fill={COLORS[index % COLORS.length]}
+              />
+            ))}
+          </Pie>
+          <Tooltip
+            formatter={(value: number) =>
+              `₹${Number(value).toLocaleString("en-IN")}`
+            }
+            contentStyle={{
+              background: "#fff",
+              border: "1px solid #ddd",
+              borderRadius: "8px",
+              fontSize: "0.82rem",
+            }}
+          />
+          <Legend
+            layout="horizontal"
+            verticalAlign="bottom"
+            align="center"
+            iconSize={10}
+            wrapperStyle={{ fontSize: "0.75rem" }}
+          />
+        </PieChart>
+      </ResponsiveContainer>
+    );
+  };
 
   return (
-    <Box
-      //   elevation={1}
-      sx={{
-        borderRadius: "12px",
-        border: "ActiveBorder",
-        // boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
-        bgcolor: 'background.paper',
-        height: "100%",
-      }}
+    <ExpandableChartCard
+      title="Category-wise Net Spend"
+      subtitle="Click to expand chart & category share table"
+      badge={`${data.length} Categories`}
+      height={280}
+      expandedChildren={
+        <Grid container spacing={3} sx={{ height: "100%" }}>
+          <Grid item xs={12} md={6} sx={{ height: "100%" }}>
+            {renderPie(145, 75)}
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <TableContainer sx={{ maxHeight: "60vh" }}>
+              <Table size="small" stickyHeader>
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={{ fontWeight: 700 }}>Category</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700 }}>
+                      Net Units
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700 }}>
+                      Net Spend
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700 }}>
+                      Share
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {data.map((row, idx) => {
+                    const pct =
+                      totalSpend > 0
+                        ? ((Number(row.total_spend) / totalSpend) * 100).toFixed(1)
+                        : "0.0";
+                    return (
+                      <TableRow key={idx} hover>
+                        <TableCell sx={{ fontWeight: 600 }}>
+                          {row.category_name}
+                        </TableCell>
+                        <TableCell align="right">{row.net_qty ?? "-"}</TableCell>
+                        <TableCell align="right" sx={{ fontWeight: 700 }}>
+                          ₹{Number(row.total_spend || 0).toLocaleString("en-IN")}
+                        </TableCell>
+                        <TableCell align="right">{pct}%</TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Grid>
+        </Grid>
+      }
     >
-      <CardContent>
-        <Typography
-          variant="subtitle2"
-          fontWeight={600}
-          sx={{ mb: 1, fontSize: "0.95rem" }}
-        >
-          Category-wise Spend
-        </Typography>
-
-        {loading ? (
-          <Box
-            display="flex"
-            justifyContent="center"
-            alignItems="center"
-            my={5}
-          >
-            <CircularProgress size={24} />
-          </Box>
-        ) : data.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No purchase category data available.
-          </Typography>
-        ) : (
-          <ResponsiveContainer width="100%" height={260}>
-            <PieChart>
-              <Pie
-                data={data}
-                dataKey="total_spend"
-                nameKey="category_name"
-                cx="50%"
-                cy="50%"
-                outerRadius={80}
-                innerRadius={40}
-                label={({ name }) => name}
-              >
-                {data.map((_entry, index) => (
-                  <Cell
-                    key={`cell-${index}`}
-                    fill={COLORS[index % COLORS.length]}
-                  />
-                ))}
-              </Pie>
-              <Tooltip
-                formatter={(value: number) => `₹${value.toLocaleString()}`}
-                contentStyle={{
-                  background: "#fff",
-                  border: "1px solid #ddd",
-                  borderRadius: "6px",
-                  fontSize: "0.8rem",
-                }}
-                labelStyle={{ fontWeight: 600 }}
-              />
-              <Legend
-                layout="horizontal"
-                verticalAlign="bottom"
-                align="center"
-                iconSize={10}
-                wrapperStyle={{ fontSize: "0.75rem" }}
-              />
-            </PieChart>
-          </ResponsiveContainer>
-        )}
-      </CardContent>
-    </Box>
+      {renderPie(85, 45)}
+    </ExpandableChartCard>
   );
 }

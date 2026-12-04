@@ -5,6 +5,7 @@ import {
   getSlowMovingProducts,
   getTotalStockSummary,
   getInventoryHealthMetrics,
+  getStockBySize,
 } from "../repositories/salesStatsRepository.mjs";
 
 export const fetchTopProducts = (filters) => {
@@ -27,6 +28,10 @@ export function fetchTotalStockSummaryService() {
   return getTotalStockSummary();
 }
 
-export function fetchInventoryHealthMetricsService() {
-  return getInventoryHealthMetrics();
+export function fetchInventoryHealthMetricsService(filters) {
+  return getInventoryHealthMetrics(filters);
+}
+
+export function fetchStockBySizeService(filters) {
+  return getStockBySize(filters);
 }

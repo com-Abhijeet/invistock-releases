@@ -142,7 +142,7 @@ export async function getPurchaseTrend(req, res) {
 
 export async function getPurchaseStats(req, res) {
   try {
-    const data = await purchaseService.getPurchaseStatsService();
+    const data = await purchaseService.getPurchaseStatsService(req.query);
     res.status(200).json({ status: "success", data });
   } catch (err) {
     console.error("getPurchaseStats -", err);

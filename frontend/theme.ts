@@ -39,14 +39,22 @@ const theme = createTheme({
   components: {
     MuiInputBase: {
       defaultProps: {
-        onFocus: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        onFocus: (
+          e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>,
+        ) => {
           const target = e.target;
           if (
             target &&
             target.tagName === "INPUT" &&
-            !["checkbox", "radio", "file", "date", "time", "datetime-local", "color"].includes(
-              (target as HTMLInputElement).type,
-            )
+            ![
+              "checkbox",
+              "radio",
+              "file",
+              "date",
+              "time",
+              "datetime-local",
+              "color",
+            ].includes((target as HTMLInputElement).type)
           ) {
             // Slight delay ensures mouse clicks don't immediately unselect text
             setTimeout(() => {
@@ -72,4 +80,3 @@ const theme = createTheme({
 });
 
 export default theme;
-

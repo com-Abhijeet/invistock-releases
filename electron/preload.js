@@ -6,7 +6,7 @@ const originalConsole = { ...console };
 contextBridge.exposeInMainWorld("electron", {
   ipcRenderer: {
     send: (channel, ...args) => {
-      const validSendChannels = ["print-label", "print-invoice", "log"];
+      const validSendChannels = ["print-label", "print-invoice", "log", "auth:activity"];
       if (validSendChannels.includes(channel)) {
         ipcRenderer.send(channel, ...args);
       }
@@ -98,6 +98,13 @@ contextBridge.exposeInMainWorld("electron", {
         "get-local-ip",
         "get-store-val",
         "set-store-val",
+        "tabs:get-all",
+        "tabs:create",
+        "tabs:switch",
+        "tabs:close",
+        "tabs:duplicate",
+        "auth:get-session",
+        "auth:set-session",
       ];
       if (validInvokeChannels.includes(channel)) {
         return ipcRenderer.invoke(channel, ...args);
@@ -238,6 +245,40 @@ contextBridge.exposeInMainWorld("electron", {
   minimizeApp: () => ipcRenderer.send("app-minimize"),
   maximizeApp: () => ipcRenderer.send("app-maximize"),
   closeApp: () => ipcRenderer.send("app-close"),
+  requestCloseApp: () => ipcRenderer.send("app-request-close"),
+  onRequestAppClose: (callback) => {
+    ipcRenderer.removeAllListeners("app-request-close");
+    ipcRenderer.on("app-request-close", () => callback());
+  },
+  openInNewTab: (route) => ipcRenderer.invoke("tabs:create", route),
+  onToggleNavMenu: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("toggle-nav-menu", handler);
+    return () => ipcRenderer.removeListener("toggle-nav-menu", handler);
+  },
+  onNavigateRoute: (callback) => {
+    const handler = (_event, route) => callback(route);
+    ipcRenderer.on("navigate-route", handler);
+    return () => ipcRenderer.removeListener("navigate-route", handler);
+  },
+  onOpenGateway: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on("open-gateway", handler);
+    return () => ipcRenderer.removeListener("open-gateway", handler);
+  },
+  getAuthSession: () => ipcRenderer.invoke("auth:get-session"),
+  setAuthSession: (sessionData) => ipcRenderer.invoke("auth:set-session", sessionData),
+  sendAuthActivity: () => ipcRenderer.send("auth:activity"),
+  onAuthSessionUpdated: (callback) => {
+    const handler = (_event, sessionData) => callback(sessionData);
+    ipcRenderer.on("auth-session-updated", handler);
+    return () => ipcRenderer.removeListener("auth-session-updated", handler);
+  },
+  onAuthActivityPing: (callback) => {
+    const handler = (_event, ts) => callback(ts);
+    ipcRenderer.on("auth-activity-ping", handler);
+    return () => ipcRenderer.removeListener("auth-activity-ping", handler);
+  },
   launchMainApp: () => ipcRenderer.invoke("launch-main-app"),
 
   // ✅ UPDATER NAMESPACE

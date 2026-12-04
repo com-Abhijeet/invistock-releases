@@ -1,15 +1,27 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Box, CircularProgress } from "@mui/material";
-import Grid from "@mui/material/GridLegacy";
-import { DataCard } from "../../components/DataCard"; // ✅ Updated import
-import { BarChart3, Users, ShoppingBag, AlertCircle } from "lucide-react";
-import theme from "../../../theme"; // ✅ Import theme for colors
+import { Box, CircularProgress, Button, Collapse, Stack } from "@mui/material";
+import { DataCard } from "../../components/DataCard";
+import {
+  BarChart3,
+  Users,
+  ShoppingBag,
+  AlertCircle,
+  RotateCcw,
+  Receipt,
+  TrendingUp,
+  Percent,
+  Wallet,
+  FileText,
+  PackageCheck,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
+import theme from "../../../theme";
 import {
   fetchFinancialMetrics,
   fetchOrderMetrics,
 } from "../../lib/api/salesStatsService";
-// ✅ Import the new, clarified types
 import type {
   ApiFilterParams,
   DashboardFilter,
@@ -19,7 +31,6 @@ import type {
   OrderMetrics,
 } from "../../lib/types/salesStatsTypes";
 
-// ✅ Update props to accept the new filter type
 interface SalesStatisticsProps {
   filters: DashboardFilter;
 }
@@ -28,19 +39,20 @@ const SalesStatistics = ({ filters }: SalesStatisticsProps) => {
   const [financial, setFinancial] = useState<FinancialMetrics | null>(null);
   const [order, setOrder] = useState<OrderMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showMore, setShowMore] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
 
-    // ✅ ADAPTER LOGIC: Transform the prop into the format needed by the API.
     const apiParams: ApiFilterParams = {
       filter: filters.filter!,
+      from: filters.from,
+      to: filters.to,
       startDate: filters.from,
       endDate: filters.to,
       query: filters.query,
     };
 
-    // Pass the correctly formatted object to the service functions.
     try {
       const [fm, om] = await Promise.all([
         fetchFinancialMetrics(apiParams),
@@ -48,7 +60,6 @@ const SalesStatistics = ({ filters }: SalesStatisticsProps) => {
       ]);
       setFinancial(fm);
       setOrder(om);
-      console.log(fm, om);
     } catch (e) {
       console.error(e);
     } finally {
@@ -61,115 +72,181 @@ const SalesStatistics = ({ filters }: SalesStatisticsProps) => {
   }, [filters]);
 
   const currency = (val: number | null | undefined) =>
-    val ? `₹${val.toLocaleString("en-IN")}` : "₹0";
+    val !== undefined && val !== null
+      ? `₹${Number(val).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
+      : "₹0";
 
   if (loading) {
     return (
-      <Box display="flex" justifyContent="center" p={3}>
-        <CircularProgress />
+      <Box display="flex" justifyContent="center" p={2}>
+        <CircularProgress size={26} />
       </Box>
     );
   }
 
-  // Calculate repeat customer rate
-  const repeatRate = order?.uniqueCustomers 
-    ? Math.round((order.repeatCustomers / order.uniqueCustomers) * 100) 
+  const repeatRate = order?.uniqueCustomers
+    ? Math.round((order.repeatCustomers / order.uniqueCustomers) * 100)
     : 0;
 
-  // Split stats into two logical groups
-  const financialStats = [
+  // Primary Uncluttered Row (6 core cards)
+  const primaryStats = [
     {
-      title: "Total Revenue",
-      value: currency(financial?.totalSales),
-      icon: <BarChart3 size={24} />,
+      title: "Net Sales",
+      value: currency(financial?.netSales ?? financial?.totalSales),
+      subtext: `Gross: ${currency(financial?.grossSales)} • ${order?.salesCount ?? 0} Bills`,
+      icon: <BarChart3 size={20} />,
       color: theme.palette.primary.main,
     },
     {
-      title: "Total Paid",
-      value: currency(financial?.totalPaid),
-      icon: <ShoppingBag size={24} />,
-      color: theme.palette.success.main,
+      title: "Sales Returns (CN)",
+      value: currency(financial?.totalReturns),
+      subtext: `${financial?.returnCount ?? 0} CN • ${financial?.returnedUnits ?? 0} Units (${financial?.returnRate ?? 0}%)`,
+      icon: <RotateCcw size={20} />,
+      color: theme.palette.error.main,
     },
     {
-      title: "Outstanding",
+      title: "Actual Profit & Margin",
+      value: `${financial?.grossProfitMargin ?? 0}%`,
+      subtext: `Profit: ${currency(financial?.grossProfit)} • COGS: ${currency(financial?.totalCOGS)}`,
+      icon: <TrendingUp size={20} />,
+      color:
+        (financial?.grossProfit ?? 0) >= 0
+          ? theme.palette.success.main
+          : theme.palette.error.main,
+    },
+    {
+      title: "Net Output GST",
+      value: currency(financial?.netOutputGst),
+      subtext: `Taxable: ${currency(financial?.netTaxableSales)}`,
+      icon: <Percent size={20} />,
+      color: "#7e57c2",
+    },
+    {
+      title: "Money Received (In)",
+      value: currency(financial?.totalPaid),
+      subtext: `Cash/Bank In: ${currency(financial?.moneyIn)}`,
+      icon: <Wallet size={20} />,
+      color: theme.palette.success.dark,
+    },
+    {
+      title: "Period Outstanding",
       value: currency(financial?.outstanding),
-      icon: <AlertCircle size={24} />,
+      subtext: `${order?.pendingCount ?? 0} Pending • All-Time: ${currency(financial?.allTimeReceivables)}`,
+      icon: <AlertCircle size={20} />,
       color: theme.palette.warning.main,
     },
+  ];
+
+  // Secondary Expandable Row (6 detailed operational cards)
+  const secondaryStats = [
     {
-      title: "Avg. Sale",
-      value: currency(financial?.avgSale),
-      icon: <BarChart3 size={24} />,
-      color: theme.palette.info.main,
+      title: "Gross Billed",
+      value: currency(financial?.grossSales),
+      subtext: `Avg Bill: ${currency(financial?.avgSale)}`,
+      icon: <Receipt size={20} />,
+      color: theme.palette.primary.light,
     },
     {
       title: "Total Discounts",
       value: currency(financial?.totalDiscount),
-      icon: <BarChart3 size={24} />,
-      color: theme.palette.secondary.main,
+      subtext: `Item + Bill Discounts`,
+      icon: <ShoppingBag size={20} />,
+      color: theme.palette.secondary.dark,
     },
     {
-      title: "Est. Margin",
-      value: `${financial?.grossProfitMargin || 0}%`,
-      icon: <BarChart3 size={24} />,
-      color: theme.palette.success.light,
-    },
-  ];
-
-  const operationalStats = [
-    {
-      title: "Total Invoices",
-      value: order?.salesCount ?? 0,
-      icon: <ShoppingBag size={24} />,
-      color: theme.palette.text.primary,
+      title: "All-Time Receivables",
+      value: currency(financial?.allTimeReceivables),
+      subtext: `Total Customer Market Dues`,
+      icon: <AlertCircle size={20} />,
+      color: "#ed6c02",
     },
     {
-      title: "Pending Orders",
-      value: order?.pendingCount ?? 0,
-      icon: <AlertCircle size={24} />,
-      color: theme.palette.error.main,
+      title: "Net Units Sold",
+      value: financial?.netUnitsSold ?? 0,
+      subtext: `Sold: ${financial?.soldUnits ?? 0} • Ret: ${financial?.returnedUnits ?? 0}`,
+      icon: <PackageCheck size={20} />,
+      color: theme.palette.info.main,
     },
     {
       title: "Unique Customers",
       value: order?.uniqueCustomers ?? 0,
-      icon: <Users size={24} />,
+      subtext: `Repeat Rate: ${repeatRate}% (${order?.repeatCustomers ?? 0})`,
+      icon: <Users size={20} />,
       color: theme.palette.info.dark,
     },
     {
-      title: "Repeat Rate",
-      value: `${repeatRate}%`,
-      icon: <Users size={24} />,
-      color: theme.palette.secondary.main,
+      title: "Quotes / Estimates",
+      value: order?.quotesCount ?? 0,
+      subtext: `Val: ${currency(order?.quotesValue)} • Settled: ${order?.paidPercentage ?? 0}%`,
+      icon: <FileText size={20} />,
+      color: theme.palette.text.secondary,
     },
   ];
 
   return (
-    <Box mb={3}>
-      <Grid container spacing={2}>
-        {/* Row 1: Financial Metrics (6 items) */}
-        {financialStats.map((stat, index) => (
-          <Grid item xs={12} sm={6} md={4} lg={2} key={`fin-${index}`}>
-            <DataCard
-              title={stat.title}
-              value={stat.value}
-              icon={stat.icon}
-              color={stat.color}
-            />
-          </Grid>
+    <Box mb={2.5}>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+          gap: 2,
+        }}
+      >
+        {primaryStats.map((stat, index) => (
+          <DataCard
+            key={`pri-${index}`}
+            title={stat.title}
+            value={stat.value}
+            subtext={stat.subtext}
+            icon={stat.icon}
+            color={stat.color}
+            onClick={() => setShowMore((prev) => !prev)}
+          />
         ))}
+      </Box>
 
-        {/* Row 2: Operational Metrics (4 items) */}
-        {operationalStats.map((stat, index) => (
-          <Grid item xs={12} sm={6} md={3} key={`op-${index}`}>
+      <Collapse in={showMore} timeout="auto" unmountOnExit>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+            gap: 2,
+            mt: 2,
+          }}
+        >
+          {secondaryStats.map((stat, index) => (
             <DataCard
+              key={`sec-${index}`}
               title={stat.title}
               value={stat.value}
+              subtext={stat.subtext}
               icon={stat.icon}
               color={stat.color}
             />
-          </Grid>
-        ))}
-      </Grid>
+          ))}
+        </Box>
+      </Collapse>
+
+      <Stack direction="row" justifyContent="flex-end" mt={1}>
+        <Button
+          size="small"
+          onClick={() => setShowMore((prev) => !prev)}
+          endIcon={
+            showMore ? <ChevronUp size={15} /> : <ChevronDown size={15} />
+          }
+          sx={{
+            textTransform: "none",
+            fontSize: "0.76rem",
+            fontWeight: 600,
+            color: "text.secondary",
+            py: 0.25,
+          }}
+        >
+          {showMore
+            ? "Hide Extended Metrics"
+            : "Show More Metrics (Discounts, Units, Customers, Quotes)"}
+        </Button>
+      </Stack>
     </Box>
   );
 };

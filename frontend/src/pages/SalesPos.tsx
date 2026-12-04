@@ -143,6 +143,8 @@ export default function SalesPos() {
   );
 
   const [walkInCustomer, setWalkInCustomer] = useState<any>(null);
+  const [dropdownCustomer, setDropdownCustomer] =
+    useState<CustomerType | null>(null);
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<CustomerType[]>([]);
   const [customerId, setCustomerId] = useState(0);
@@ -170,6 +172,7 @@ export default function SalesPos() {
   });
 
   const clearCustomerData = () => {
+    setDropdownCustomer(null);
     setCustomerId(0);
     setCustomerName("");
     setCustomerPhone("");
@@ -183,6 +186,7 @@ export default function SalesPos() {
       ...prev,
       customer_id: null,
       customer_name: "",
+      customer_phone: "",
       bill_address: "",
       state: "",
       pincode: "",
@@ -227,9 +231,10 @@ export default function SalesPos() {
   const setWalkInCustomerData = (walkIn: any) => {
     if (!walkIn) return;
 
+    setDropdownCustomer(null);
     setCustomerId(walkIn.id);
     setCustomerName(walkIn.name || "Walk-in Customer");
-    setCustomerPhone(walkIn.phone || "");
+    setCustomerPhone(walkIn.phone || "0000000000");
     setCustomerGstNo(walkIn.gst_no || "");
     setAddress(walkIn.address || "");
     setCity(walkIn.city || "");
@@ -456,10 +461,76 @@ export default function SalesPos() {
     return () => clearTimeout(timeout);
   }, [query]);
 
+  // Resolves the effective customer_id based on the 3 rules:
+  // 1) Selected from dropdown -> keep selected customer's id (unless both name & phone are changed away from it)
+  // 2) Auto walk-in customer & phone remains walk-in phone -> keep walk-in customer's id even if name is changed
+  // 3) Not selected from dropdown & both name and phone are changed -> null (0) so a new customer is created on save
+  const resolveEffectiveCustomerId = (
+    nextName: string,
+    nextPhone: string,
+    currentDropdownCust: CustomerType | null,
+    currentWalkInCust: any,
+    autoWalkIn: boolean,
+  ): number | null => {
+    const cleanName = (nextName || "").trim();
+    const cleanPhone = (nextPhone || "").trim();
+    const walkInPhone = String(currentWalkInCust?.phone || "0000000000").trim();
+    const isWalkInPhone =
+      !cleanPhone || cleanPhone === "0000000000" || cleanPhone === walkInPhone;
+    const isWalkInName =
+      !cleanName || cleanName.toLowerCase() === "walk-in customer";
+
+    if (currentDropdownCust && currentDropdownCust.id) {
+      const dropName = (currentDropdownCust.name || "").trim().toLowerCase();
+      const dropPhone = (currentDropdownCust.phone || "").trim();
+      const nameChanged = cleanName.toLowerCase() !== dropName;
+      const phoneChanged = cleanPhone !== "" && cleanPhone !== dropPhone;
+      if (!(nameChanged && phoneChanged)) {
+        return currentDropdownCust.id;
+      }
+    }
+
+    if (autoWalkIn && currentWalkInCust?.id && isWalkInPhone) {
+      return currentWalkInCust.id;
+    }
+
+    if (currentWalkInCust?.id && isWalkInName && isWalkInPhone) {
+      return currentWalkInCust.id;
+    }
+
+    return null;
+  };
+
   // --- Snapshot Wrappers: Keeping UI and Payload in Sync ---
   const handleCustomerNameChange = (val: string) => {
     setCustomerName(val);
-    setSale((prev) => ({ ...prev, customer_name: val }));
+    // If user typed a different name than the dropdown-selected customer, clear dropdown selection if phone was also changed
+    let activeDrop = dropdownCustomer;
+    if (
+      activeDrop &&
+      val.trim().toLowerCase() !== (activeDrop.name || "").trim().toLowerCase()
+    ) {
+      const dropPhone = (activeDrop.phone || "").trim();
+      const curPhone = (customerPhone || "").trim();
+      if (curPhone !== dropPhone) {
+        activeDrop = null;
+        setDropdownCustomer(null);
+      }
+    }
+
+    const effectiveId = resolveEffectiveCustomerId(
+      val,
+      customerPhone,
+      activeDrop,
+      walkInCustomer,
+      useDefaultWalkIn,
+    );
+    setCustomerId(effectiveId || 0);
+    setSale((prev) => ({
+      ...prev,
+      customer_id: effectiveId,
+      customer_name: val,
+    }));
   };
 
   const handleAddressChange = (val: string) => {
@@ -484,6 +555,7 @@ export default function SalesPos() {
 
   const handleSelect = (customer: CustomerType | null) => {
     if (!customer) {
+      setDropdownCustomer(null);
       setCustomerId(0);
       setCustomerName("");
       setCustomerPhone("");
@@ -496,6 +568,7 @@ export default function SalesPos() {
         ...prev,
         customer_id: null,
         customer_name: "",
+        customer_phone: "",
         bill_address: "",
         state: "",
         pincode: "",
@@ -504,10 +577,18 @@ export default function SalesPos() {
       }));
       return;
     }
+
+    const isWalkInSelection =
+      (customer.name || "").trim().toLowerCase() === "walk-in customer";
+    setDropdownCustomer(isWalkInSelection ? null : customer);
+
     const id = customer.id!;
+    const resolvedPhone =
+      customer.phone || (isWalkInSelection ? "0000000000" : "");
+
     setCustomerId(id);
     setCustomerName(customer.name || "");
-    setCustomerPhone(customer.phone || "");
+    setCustomerPhone(resolvedPhone);
     setCustomerGstNo(customer.gst_no || "");
     setAddress(customer.address || "");
     setCity(customer.city || "");
@@ -519,7 +600,7 @@ export default function SalesPos() {
       ...prev,
       customer_id: id,
       customer_name: customer.name || "",
-      customer_phone: customer.phone || "",
+      customer_phone: resolvedPhone,
       bill_address: customer.address || "",
       state: customer.state || "",
       pincode: customer.pincode || "",
@@ -530,8 +611,36 @@ export default function SalesPos() {
 
   const handleCustomerPhoneChange = (newPhone: string) => {
     setCustomerPhone(newPhone);
+
+    let activeDrop = dropdownCustomer;
+    if (activeDrop) {
+      const dropName = (activeDrop.name || "").trim().toLowerCase();
+      const dropPhone = (activeDrop.phone || "").trim();
+      const curName = (customerName || "").trim().toLowerCase();
+      const cleanNewPhone = (newPhone || "").trim();
+      // If both name and phone differ from the dropdown customer, detach from dropdown customer
+      if (
+        curName !== dropName &&
+        cleanNewPhone !== "" &&
+        cleanNewPhone !== dropPhone
+      ) {
+        activeDrop = null;
+        setDropdownCustomer(null);
+      }
+    }
+
+    const effectiveId = resolveEffectiveCustomerId(
+      customerName,
+      newPhone,
+      activeDrop,
+      walkInCustomer,
+      useDefaultWalkIn,
+    );
+
+    setCustomerId(effectiveId || 0);
     setSale((prev: any) => ({
       ...prev,
+      customer_id: effectiveId,
       customer_phone: newPhone,
     }));
   };
@@ -863,6 +972,7 @@ export default function SalesPos() {
           setCity={setCity}
           setState={handleStateChange} // Wrapped to sync payload
           setPincode={handlePincodeChange} // Wrapped to sync payload
+          useDefaultWalkIn={useDefaultWalkIn}
         />
       </Box>
       <Box sx={{ flexGrow: 1, overflowY: "auto", px: 2, pb: 2 }}>
@@ -901,6 +1011,8 @@ export default function SalesPos() {
             pincode,
             gst_no: customerGstNo,
           }}
+          walkInCustomer={walkInCustomer}
+          useDefaultWalkIn={useDefaultWalkIn}
           resetForm={resetForm}
           mode={mode}
           salesOrderId={salesOrderId}

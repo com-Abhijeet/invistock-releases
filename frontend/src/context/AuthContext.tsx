@@ -5,12 +5,13 @@ import {
   useEffect,
   useRef,
   useCallback,
+  useMemo,
   ReactNode,
 } from "react";
 import { Box, Typography } from "@mui/material";
 import { setApiBaseUrl } from "../lib/api/api";
 import KoshSpinningLoader from "../components/KoshSpinningLoader";
-import { User } from "../lib/types/UserTypes"; // Ensure you have this type defined
+import { User } from "../lib/types/UserTypes";
 import userApiService from "../lib/api/userService";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -30,43 +31,131 @@ interface AuthContextType {
   checkPermission: (permission: string) => boolean;
 }
 
+const AUTH_USER_SESSION_KEY = "kosh_auth_user";
+
+function getSessionStoredUser(): User | null {
+  try {
+    localStorage.removeItem("authToken");
+    localStorage.removeItem(AUTH_USER_SESSION_KEY);
+
+    const rawUser = sessionStorage.getItem(AUTH_USER_SESSION_KEY);
+    if (rawUser) {
+      return JSON.parse(rawUser) as User;
+    }
+  } catch (e) {
+    console.warn("Failed to parse session auth user:", e);
+  }
+  return null;
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [appStatus, setAppStatus] = useState<AppStatus>("loading");
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => getSessionStoredUser());
   const [authLoading, setAuthLoading] = useState(false);
   const navigate = useNavigate();
 
-  // --- Inactivity Timer ---
+  // Keep refs so callbacks stay 100% stable across route changes (useNavigate changes on every route!)
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const appStatusRef = useRef(appStatus);
+  appStatusRef.current = appStatus;
+
+  // --- Inactivity Timer (15 minutes) ---
   const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
   const logoutTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const logout = useCallback(async () => {
-    if (user) {
+    const currentUser = userRef.current;
+    if (currentUser) {
       try {
-        const machineType = appStatus === "server" ? "server" : "client";
-        await userApiService.logout(user.id, machineType);
+        const machineType =
+          appStatusRef.current === "server" ? "server" : "client";
+        await userApiService.logout(currentUser.id, machineType);
       } catch (error) {
         console.error("Logout log failed", error);
       }
     }
-    // ✅ Clear Token but DO NOT clear lastUsername
+    sessionStorage.removeItem("authToken");
+    sessionStorage.removeItem(AUTH_USER_SESSION_KEY);
     localStorage.removeItem("authToken");
+    localStorage.removeItem(AUTH_USER_SESSION_KEY);
+
+    const electronApi = (window as any).electron;
+    if (electronApi?.setAuthSession) {
+      electronApi.setAuthSession(null);
+    }
+
     setUser(null);
     if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
-    navigate("/");
-  }, [user, appStatus, navigate]);
+    navigateRef.current("/");
+  }, []);
 
   const resetInactivityTimer = useCallback(() => {
     if (logoutTimerRef.current) clearTimeout(logoutTimerRef.current);
-    if (user) {
+    if (userRef.current) {
       logoutTimerRef.current = setTimeout(() => {
         toast.error("Session expired due to inactivity");
         logout();
       }, INACTIVITY_LIMIT_MS);
     }
-  }, [user, logout, INACTIVITY_LIMIT_MS]);
+  }, [logout, INACTIVITY_LIMIT_MS]);
+
+  // --- Hydrate & Sync In-Memory Session Across Electron Tabs (Runs ONCE on mount) ---
+  useEffect(() => {
+    const electronApi = (window as any).electron;
+
+    const applyIncomingSession = (
+      sessionData: { user?: User; token?: string } | null,
+    ) => {
+      if (sessionData && sessionData.user) {
+        if (sessionData.token) {
+          sessionStorage.setItem("authToken", sessionData.token);
+        }
+        sessionStorage.setItem(
+          AUTH_USER_SESSION_KEY,
+          JSON.stringify(sessionData.user),
+        );
+        setUser((prev) => {
+          if (
+            prev &&
+            prev.id === sessionData.user!.id &&
+            prev.username === sessionData.user!.username &&
+            prev.role === sessionData.user!.role
+          ) {
+            return prev; // Avoid unnecessary re-renders if user is already identical
+          }
+          return sessionData.user!;
+        });
+      } else {
+        sessionStorage.removeItem("authToken");
+        sessionStorage.removeItem(AUTH_USER_SESSION_KEY);
+        setUser((prev) => (prev === null ? null : null));
+      }
+    };
+
+    if (electronApi?.getAuthSession) {
+      electronApi
+        .getAuthSession()
+        .then((sessionData: any) => {
+          if (sessionData && sessionData.user) {
+            applyIncomingSession(sessionData);
+          }
+        })
+        .catch(() => {});
+    }
+
+    const offSession = electronApi?.onAuthSessionUpdated
+      ? electronApi.onAuthSessionUpdated(applyIncomingSession)
+      : undefined;
+
+    return () => {
+      if (typeof offSession === "function") offSession();
+    };
+  }, []);
 
   // --- Electron IPC Init ---
   useEffect(() => {
@@ -118,13 +207,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
+  // --- Activity Listener (Passive & Lightweight) ---
   useEffect(() => {
-    const events = ["mousemove", "keydown", "click", "scroll"];
-    const handleActivity = () => resetInactivityTimer();
-    if (user) {
-      events.forEach((event) => window.addEventListener(event, handleActivity));
+    if (!user) return;
+    const events = ["keydown", "click"];
+    const handleActivity = () => {
       resetInactivityTimer();
-    }
+    };
+    events.forEach((event) =>
+      window.addEventListener(event, handleActivity, { passive: true }),
+    );
+    resetInactivityTimer();
+
     return () => {
       events.forEach((event) =>
         window.removeEventListener(event, handleActivity),
@@ -134,58 +228,77 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [user, resetInactivityTimer]);
 
   // --- Login ---
-  const login = async (
-    username: string,
-    password: string,
-  ): Promise<boolean> => {
-    setAuthLoading(true);
-    try {
-      const machineType = appStatus === "server" ? "server" : "client";
-      const response = await userApiService.login({
-        username,
-        password,
-        machineType,
-        ip: "127.0.0.1",
-      });
+  const login = useCallback(
+    async (username: string, password: string): Promise<boolean> => {
+      setAuthLoading(true);
+      try {
+        const machineType =
+          appStatusRef.current === "server" ? "server" : "client";
+        const response = await userApiService.login({
+          username,
+          password,
+          machineType,
+          ip: "127.0.0.1",
+        });
 
-      if (response.success && response.user) {
-        // ✅ SAVE TOKEN AND USERNAME FOR FAST RE-LOGIN
-        if (response.token) {
-          localStorage.setItem("authToken", response.token);
-        }
-        localStorage.setItem("lastUsername", username);
-        if (window.electron?.setStoreValue) {
-          window.electron.setStoreValue("lastUsername", username);
-        }
+        if (response.success && response.user) {
+          if (response.token) {
+            sessionStorage.setItem("authToken", response.token);
+          }
+          sessionStorage.setItem(
+            AUTH_USER_SESSION_KEY,
+            JSON.stringify(response.user),
+          );
 
-        setUser(response.user);
-        toast.success(`Welcome, ${response.user.name}`);
-        return true;
+          const electronApi = (window as any).electron;
+          if (electronApi?.setAuthSession) {
+            await electronApi.setAuthSession({
+              user: response.user,
+              token: response.token || "",
+            });
+          }
+
+          localStorage.setItem("lastUsername", username);
+          if (window.electron?.setStoreValue) {
+            window.electron.setStoreValue("lastUsername", username);
+          }
+
+          setUser(response.user);
+          toast.success(`Welcome, ${response.user.name}`);
+          return true;
+        }
+        return false;
+      } catch (error: any) {
+        console.error("Login failed", error);
+        toast.error(error.message || "Login failed");
+        return false;
+      } finally {
+        setAuthLoading(false);
       }
-      return false;
-    } catch (error: any) {
-      console.error("Login failed", error);
-      toast.error(error.message || "Login failed");
-      return false;
-    } finally {
-      setAuthLoading(false);
-    }
-  };
+    },
+    [],
+  );
 
-  const checkPermission = (permission: string) => {
-    if (!user) return false;
-    if (user.role === "admin") return true;
-    return user.permissions.includes(permission);
-  };
+  const checkPermission = useCallback(
+    (permission: string) => {
+      if (!user) return false;
+      if (user.role === "admin") return true;
+      return user.permissions.includes(permission);
+    },
+    [user],
+  );
 
-  const value = {
-    user,
-    appStatus,
-    loading: authLoading,
-    login,
-    logout,
-    checkPermission,
-  };
+  const value = useMemo(
+    () => ({
+      user,
+      appStatus,
+      loading: authLoading,
+      login,
+      logout,
+      checkPermission,
+    }),
+    [user, appStatus, authLoading, login, logout, checkPermission],
+  );
 
   if (appStatus === "loading") {
     return (
@@ -201,28 +314,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     );
   }
 
-  if (appStatus === "client-connecting") {
-    return (
-      <Box
-        display="flex"
-        flexDirection="column"
-        justifyContent="center"
-        alignItems="center"
-        height="100vh"
-        gap={2}
-        sx={{ backgroundColor: "grey.100" }}
-      >
-        <KoshSpinningLoader />
-        <Typography variant="h6">Searching for KOSH Server...</Typography>
-      </Box>
-    );
-  }
-
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (!context) throw new Error("useAuth must be used within an AuthProvider");
+  if (!context) throw new Error("useAuth must be used within AuthProvider");
   return context;
 };

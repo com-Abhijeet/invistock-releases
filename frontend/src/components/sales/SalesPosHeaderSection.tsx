@@ -60,6 +60,7 @@ interface Props {
   setState: (value: string) => void;
   setPincode: (value: string) => void;
   handleFieldChange: (field: keyof SalePayload, value: any) => void;
+  useDefaultWalkIn?: boolean;
 }
 
 export default function SalesPosHeaderSection({
@@ -68,7 +69,7 @@ export default function SalesPosHeaderSection({
   employees,
   loading: _loading,
   mode,
-  customerId,
+  customerId: _customerId,
   customerName,
   selectedPhone,
   customerGstNo,
@@ -78,7 +79,7 @@ export default function SalesPosHeaderSection({
   pincode,
   setCustomerName,
   setQuery,
-  setCustomerId,
+  setCustomerId: _setCustomerId,
   handleSelect,
   setSelectedPhone,
   setCustomerGstNo,
@@ -87,6 +88,7 @@ export default function SalesPosHeaderSection({
   setState,
   setPincode,
   handleFieldChange,
+  useDefaultWalkIn = true,
 }: Props) {
   const theme = useTheme();
   const [showMore, setShowMore] = useState(false);
@@ -256,6 +258,7 @@ export default function SalesPosHeaderSection({
               placeholder="Search or Type Name..."
               disabled={mode === "view"}
               allowCreate={true}
+              disableAutoSelect={true}
               variant="standard"
               sx={inputSx}
               inputRef={(el) => {
@@ -264,25 +267,21 @@ export default function SalesPosHeaderSection({
               onSearch={(val) => {
                 setCustomerName(val);
                 setQuery(val);
-                if (customerId !== 0) setCustomerId(0);
               }}
               onChange={(val) => {
                 if (!val) {
                   handleSelect(null);
                   return;
                 }
+                // Only bind to an existing customer when explicitly selected from dropdown (numeric ID)
                 const selected =
-                  options.find((c) => c.id === val) ||
-                  options.find(
-                    (c) =>
-                      c.name.toLowerCase() === String(val).toLowerCase() ||
-                      c.phone === String(val),
-                  );
+                  typeof val === "number"
+                    ? options.find((c) => c.id === val)
+                    : undefined;
                 if (selected) {
                   handleSelect(selected);
                 } else {
                   setCustomerName(String(val));
-                  setCustomerId(0);
                 }
               }}
               onNext={() => {
@@ -331,23 +330,15 @@ export default function SalesPosHeaderSection({
                 }
               }}
               onBlur={() => {
-                if (
-                  !selectedPhone.trim() &&
-                  (!customerName ||
-                    customerName.toLowerCase() === "walk-in customer")
-                ) {
+                // If Auto Walk-in is active and user tabbed through Mobile without entering a new phone,
+                // restore "0000000000" so the bill stays on the Walk-in Customer ID (with the custom name if changed).
+                if (!selectedPhone.trim() && useDefaultWalkIn) {
                   setSelectedPhone("0000000000");
                 }
               }}
               onChange={(e) => {
                 const val = e.target.value;
                 setSelectedPhone(val);
-                if (
-                  customerId !== 0 &&
-                  customerName.toLowerCase() !== "walk-in customer"
-                ) {
-                  setCustomerId(0);
-                }
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {

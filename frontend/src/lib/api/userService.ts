@@ -26,8 +26,9 @@ class UserApiService {
   ): Promise<T> {
     const url = `${this.getBaseUrl()}${endpoint}`;
 
-    // ✅ 1. Retrieve the token from LocalStorage
-    const token = localStorage.getItem("authToken");
+    // ✅ 1. Retrieve the token from SessionStorage (with fallback)
+    const token =
+      sessionStorage.getItem("authToken") || localStorage.getItem("authToken");
 
     // ✅ 2. Attach the Authorization header
     const headers: HeadersInit = {
